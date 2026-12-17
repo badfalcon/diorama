@@ -139,6 +139,25 @@ class TestApp(unittest.TestCase):
             self.wait_done()
         self.assertEqual(made.call_args[0][3][-4:], ["--cam_height=0.7", "--room_h=2.4", "--room_d=2.5", "--room_w=3.1"])
 
+    def test_pulling_a_corner_sets_depth_and_width(self):
+        view = {"photo": None, "width": 1280, "height": 720, "hfov": 76, "pitch": 11, "yaw": 9}
+        small, big = {**app.USUAL, "depth": 420, "wide": 360}, {**app.USUAL, "depth": 500, "wide": 430}
+        goal = self.ask("room", {**view, **big})[1]
+        self.assertEqual(goal["size"], big)
+        self.assertGreaterEqual(set(goal["corners"]), {"ceil-left", "ceil-right"})
+        for name, (x, y) in goal["corners"].items():                    # どの角を引いても、反対側も一緒に合う
+            got = self.ask("room", {**view, **small, "corner": {"name": name, "x": x, "y": y}})[1]
+            self.assertEqual((got["size"], got["lines"]), (big, goal["lines"]), name)
+        for x, y in ((.2, .3), (.1, .4)):                             # 引いた角は指の下に来る(1 cm に丸めるぶんだけずれる)
+            got = self.ask("room", {**view, **small, "corner": {"name": "ceil-left", "x": x, "y": y}})[1]["corners"]["ceil-left"]
+            self.assertAlmostEqual(got[0], x, delta=.004)
+            self.assertAlmostEqual(got[1], y, delta=.004)
+        pull = lambda name, x, y: self.ask("room", {**view, **small, "corner": {"name": name, "x": x, "y": y}})[1]["size"]
+        self.assertEqual(pull("ceil-left", .02, .58), {**small, "depth": 1000, "wide": 1000})      # 入れてよい範囲で止まる
+        self.assertEqual(pull("ceil-left", .9, .1)["wide"], 100)        # 反対側へは回り込まない
+        self.assertEqual(pull("ceil-left", .3, .95), small)             # 床を指した天井の角は動かない
+        self.assertEqual(self.ask("state")[1]["size"], app.USUAL)       # 引いただけでは決まらない
+
     def test_places_can_be_saved_and_switched(self):
         _, shot = self.ask("photo", photo())
         home = {"name": " 自宅 ", "photo": shot["photo"], **ANGLES, "camera": 70, "ceiling": 240, "depth": 250, "wide": 310}

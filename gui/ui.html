@@ -155,10 +155,21 @@ input[type=range] { width: 100%; height: 40px; margin: 0; accent-color: var(--in
 .dial { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
 .dial input { grid-column: 1 / -1; }
 .dial output { font-variant-numeric: tabular-nums; }
-.tall { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 14px; }
-.tall span { display: flex; align-items: center; gap: 8px; }
-.tall input { font-size: 18px; }
+/* 左に名前とつまみ、右に数字 */
+.size { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 14px; }
+.size + .size { margin-top: 6px; }
+.size .name { line-height: 1.3; }
+.size input[type=range] { grid-row: 2; height: 24px; }
+.size span { grid-area: 1 / 2 / 3; display: flex; align-items: center; gap: 6px; }
+.size input[type=number] { width: 76px; min-height: 44px; padding: 4px 8px; font-size: 18px; }
 #lines.still { pointer-events: none; }
+/* 奥の角の取っ手。合わせる先が見えるように、中は抜いておく */
+#corners { position: absolute; pointer-events: none; animation: appear .4s ease .3s backwards; }
+#corners i { position: absolute; width: 44px; height: 44px; margin: -22px; display: grid; place-items: center; pointer-events: auto; cursor: grab; touch-action: none; }
+#corners i::after { content: ""; width: 24px; height: 24px; border: 4px solid var(--board); border-radius: 50%; box-shadow: 0 0 0 2px var(--ink), inset 0 0 0 2px var(--ink); transition: transform .15s; }
+#corners i:hover::after { transform: scale(1.25); }
+#corners i:active { cursor: crosshair; }
+#corners i:active::after { transform: scale(1.5); }
 #tilt summary { min-height: 44px; padding: 10px 0; font-weight: 400; }
 #tilt .dials { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px 20px; padding-bottom: 8px; }
 .bar { grid-column: 1 / -1; height: 12px; margin-block: 14px; border-radius: 2px; background: var(--wall-r); box-shadow: inset 0 0 0 1px var(--ink-soft); overflow: hidden; }
@@ -264,6 +275,7 @@ textarea { display: block; resize: vertical; line-height: 1.6; }
         <svg id="plan" viewBox="0 0 1 1" preserveAspectRatio="none" role="img" aria-label="生成サービスに送る線画と同じ形の、空の部屋" hidden></svg>
         <svg id="build" viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true" class="model" hidden></svg>
         <svg id="lines" viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true" hidden></svg>
+        <div id="corners" aria-hidden="true" hidden><i data-corner="ceil-left"></i><i data-corner="ceil-right"></i><i data-corner="floor-left"></i><i data-corner="floor-right"></i></div>
         <div class="wipe" id="wipe" hidden>
           <img id="ownHalf" alt="">
           <span class="grip" aria-hidden="true"><svg width="28" height="20" viewBox="0 0 28 20" fill="none" stroke="#12303d" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4L3 10l6 6M19 4l6 6-6 6"/></svg></span>
@@ -313,9 +325,8 @@ textarea { display: block; resize: vertical; line-height: 1.6; }
 
       <section data-screen="fit" hidden>
         <h1 tabindex="-1">黄色い線を、部屋の角に合わせる</h1>
-        <div class="field"><p>床からの高さを測って入れます。</p><div class="tall" id="heights"></div></div>
-        <div class="field"><p>線が奥の角に重なるまで動かします。</p><div id="spans"></div></div>
-        <p id="sizeBad" role="alert" style="color: var(--alarm)"></p>
+        <div class="field"><p>床からの高さを測って入れます。</p><div id="heights"></div></div>
+        <div class="field"><p id="spanSay"></p><p id="sizeBad" role="alert" style="color: var(--alarm)" hidden></p><div id="spans"></div></div>
         <div class="act"><div class="field" id="naming"><label class="name" for="placeName">この場所の名前</label><input type="text" id="placeName" maxlength="20" autocomplete="off" placeholder="自宅、職場など"></div>
           <button class="btn main" id="placeSave"></button></div>
       </section>
@@ -429,7 +440,7 @@ textarea { display: block; resize: vertical; line-height: 1.6; }
   <div class="row"><button type="button" class="btn" id="tourAgain">はじめの案内を見る</button><button type="button" class="btn" id="demoOn">料金なしで試す</button></div>
   <div>
     <details><summary>黄色い線が少ない、角度が合わない</summary><p>天井と壁の境目や、棚・ドアの縁が写るように撮り直すと合いやすくなります。それでも合わないときは、「線の傾きが部屋と違うとき」を開き、写真の上をドラッグして、黄色い線がいちばん増えるところを探してください。</p></details>
-    <details><summary>床からの高さの測り方</summary><p>メジャーか、iPhone の「計測」アプリで測れます。レンズは床からカメラのレンズまで、天井は床から天井までの高さです。奥の壁までと左右の幅は、黄色い線が角に重なれば測らなくて構いません。カメラが部屋の真ん中にないと片側だけ合うので、広く映っている側に合わせてください。</p></details>
+    <details><summary>床からの高さの測り方</summary><p>メジャーか、iPhone の「計測」アプリで測れます。レンズは床からカメラのレンズまで、天井は床から天井までの高さです。奥の壁までと左右の幅は、測らなくても決まります。写真の白い丸をドラッグして、部屋の奥の角に重ねてください。カメラが左右の真ん中にない部屋では、片側だけ合えば大丈夫です。</p></details>
     <details><summary>カメラが開かない</summary><p>Meet など、カメラを使っているアプリを閉じてから「カメラを開く」を押してください。手持ちの写真を使うこともできます。</p></details>
     <details><summary>つくれなかったと出る</summary><p>Comfy の残高とキーを確かめてください。途中まで出来た背景は残ります。残りの枚数だけ、続けてつくれます。</p></details>
     <details><summary>自分が背景から浮いて見える</summary><p>背景を選ぶ画面では、Meet に入る前に見え方を確かめられます。浮いて見えるときは「明るさを直す」で、明るさと色あいを自分に近づけ、少しぼかしてください。</p></details>
@@ -633,6 +644,21 @@ $("lines").onpointermove = e => {
   turned();
 };
 $("lines").onpointerup = $("lines").onpointercancel = () => { if (pull) { pull = null; hintDone("fit"); settle(); } };
+/* 奥の角を引っぱると、奥の壁までと左右の幅が一緒に決まる。大きさの計算は本体がするので、ここでは指した所だけを渡す */
+let corner = null;
+for (const h of $("corners").children) {
+  let grab;                                                 // つかんだ所と角のずれ。つかんだ瞬間に角が動かないようにする
+  h.onpointerdown = e => {
+    h.setPointerCapture(e.pointerId);
+    const r = h.getBoundingClientRect(); grab = [e.clientX - r.x - r.width / 2, e.clientY - r.y - r.height / 2];
+  };
+  h.onpointermove = e => {
+    if (!h.hasPointerCapture(e.pointerId)) return;
+    const r = $("corners").getBoundingClientRect(), inside = v => Math.min(.995, Math.max(.005, v));        // 取っ手を写真の外へ出さない
+    corner = { name: h.dataset.corner, x: inside((e.clientX - grab[0] - r.x) / r.width), y: inside((e.clientY - grab[1] - r.y) / r.height) };
+    drawRoom();
+  };
+}
 
 /* 黄色い線は写真の中の実際の線(本体が角度に合うものを選ぶ)。箱の線と面は送る足場と同じ計算。動かしている間は、最後の角度だけを追いかける */
 const SVG = (tag, attrs) => {
@@ -681,11 +707,18 @@ async function drawRoom() {
   try {
     do {
       stale = false;
-      const a = angles(), w = shot.width, h = shot.height;
-      const room = await call("room", { photo: shot.photo, width: w, height: h, ...a, ...(place === "fit" && sizeOk() ? typed() : {}) });
+      const a = angles(), w = shot.width, h = shot.height, pulled = corner;
+      corner = null;
+      const room = await call("room", { photo: shot.photo, width: w, height: h, ...a, ...(place === "fit" ? box : {}), corner: pulled });
+      if (pulled) { box = room.size; for (const k of ["depth", "wide"]) sizeIn[k].num.value = box[k]; sized(); }
       // 写真が 16:9 でないときは、舞台の中で写真が占める範囲に合わせる
       const r = (w / h) / (16 / 9), sx = Math.min(1, r), sy = Math.min(1, 1 / r);
       const at = ([x, y]) => [(1 - sx) / 2 + x * sx, (1 - sy) / 2 + y * sy];
+      $("corners").style.inset = `${(1 - sy) * 50}% ${(1 - sx) * 50}%`;
+      for (const c of $("corners").children) {
+        const p = room.corners[c.dataset.corner];
+        c.hidden = !p; if (p) c.style.cssText = `left: ${p[0] * 100}%; top: ${p[1] * 100}%`;
+      }
       const path = lines => lines.map(([p, q]) => `M${at(p)}L${at(q)}`).join("");
       const d = path(room.lines), first = entering;
       entering = "";
@@ -698,8 +731,8 @@ async function drawRoom() {
         return line;
       });
       if (!$("tilt").open) {
-        const box = cls => room.lines.map(l => l.map(at)).map(([p, q]) => { const e = SVG("path", { class: cls, d: `M${p}L${q}` }); if (first) trace(e, p, q, { delay: 250 }); return e; });
-        $("lines").replaceChildren(...box("line under"), ...box("line"));
+        const edges = cls => room.lines.map(l => l.map(at)).map(([p, q]) => { const e = SVG("path", { class: cls, d: `M${p}L${q}` }); if (first) trace(e, p, q, { delay: 250 }); return e; });
+        $("lines").replaceChildren(...edges("line under"), ...edges("line"));
       } else $("lines").replaceChildren(SVG("rect", { width: 1, height: 1, fill: "transparent" }),
         // 傾きを直すときは写真の中の実際の線を黄色くし、箱は部屋の向きが分かるように点線で出す
         SVG("path", { class: "line guide under", d }), SVG("path", { class: "line guide", d }), ...strokes("line under"), ...strokes("line"));
@@ -719,25 +752,35 @@ async function drawRoom() {
 }
 
 /* ---- 大きさ: 入れた値の箱を写真に重ねる。実際の寸法なら、線が部屋の角に重なる。決めるまでは保存しない ---- */
-const SIZES = { camera: "レンズ", ceiling: "天井", depth: "奥の壁まで", wide: "左右の幅" };
-const sizeIn = {};
-for (const k in SIZES) {
-  const span = k === "depth" || k === "wide", row = document.createElement("div"), name = document.createElement("label"), [min, max] = CONFIG.limits[k];
-  const input = sizeIn[k] = Object.assign(document.createElement("input"), { id: "size-" + k, type: span ? "range" : "number", min, max, step: span ? 1 : "any", oninput: resized });
-  name.className = "name"; name.htmlFor = input.id; name.textContent = SIZES[k];
-  if (span) { row.className = "dial"; row.append(name, document.createElement("output"), input); }
-  else { const unit = document.createElement("span"); unit.append(input, "cm"); row.append(name, unit); }
-  $(span ? "spans" : "heights").append(row);
+const SIZES = { heights: { camera: "レンズ", ceiling: "天井" }, spans: { depth: "奥の壁まで", wide: "左右の幅" } };
+const sizeIn = {};          // 値を持つのは数字の欄(num)。つまみ(bar)は 1 cm 刻みに丸めるので、映すだけにする
+let box = {};               // 絵に出している大きさ(最後に正しかった値)
+for (const group in SIZES) for (const k in SIZES[group]) {
+  const make = (tag, props) => Object.assign(document.createElement(tag), props), [min, max] = CONFIG.limits[k], id = "size-" + k, text = SIZES[group][k];
+  const num = make("input", { type: "number", id, min, max, step: "any", oninput: resized, onchange: judge, onblur: judge, onclick: () => num.select() });
+  const bar = make("input", { type: "range", min, max, ariaLabel: text, onchange: judge, oninput: () => { num.value = bar.value; resized(); } });
+  const row = make("div", { className: "size" }), unit = make("span");
+  sizeIn[k] = { num, bar };
+  unit.append(num, "cm"); row.append(make("label", { className: "name", htmlFor: id, textContent: text }), bar, unit);
+  $(group).append(row);
 }
-const typed = () => Object.fromEntries(Object.keys(SIZES).map(k => [k, sizeIn[k].value]));
-const sizeOk = () => Object.values(sizeIn).every(i => i.value && i.checkValidity()) && sizeIn.ceiling.value - sizeIn.camera.value >= 50;
-function resized() {
-  for (const k of ["depth", "wide"]) sizeIn[k].previousElementSibling.value = sizeIn[k].value + " cm";
-  const ok = sizeOk();
-  $("sizeBad").textContent = ok ? "" : CONFIG.sizeHelp; render();
-  if (ok) drawRoom();
+const typed = () => Object.fromEntries(Object.keys(sizeIn).map(k => [k, sizeIn[k].num.value]));
+const fits = ({ num }) => num.value && num.checkValidity();
+const sizeOk = () => Object.values(sizeIn).every(fits);
+function sized() {
+  sizeIn.ceiling.num.min = Math.max(CONFIG.limits.ceiling[0], +sizeIn.camera.num.value + 50);         // 天井はレンズより 50 cm 以上高い
+  for (const i of Object.values(sizeIn)) if (fits(i)) i.bar.value = i.num.value;
+  if (sizeOk()) { box = typed(); judge(); }
+  render();
 }
-function setSize(values) { for (const k in SIZES) sizeIn[k].value = values[k]; resized(); }
+function resized() { sized(); if (sizeOk()) drawRoom(); }
+/* 入れている途中の数字は叱らない。欄を離れたときに確かめる */
+function judge() {
+  const bad = Object.values(sizeIn).find(i => !fits(i))?.num;
+  $("sizeBad").textContent = bad ? `${bad.labels[0].textContent}は ${bad.min}〜${bad.max} cm で入れてください。` : "";
+  $("sizeBad").hidden = !bad; $("spanSay").hidden = !!bad;
+}
+function setSize(values) { for (const k in sizeIn) sizeIn[k].num.value = values[k]; resized(); }
 $("tilt").ontoggle = () => { if (place === "fit") { drawRoom(); render(); } };
 
 /* 生成を待つ間、空の部屋に家具の模型が 1 つずつ積み上がる。1 枚できるたびに、次の部屋を組み始める */
@@ -1116,6 +1159,8 @@ function render() {
   $("plan").toggleAttribute("hidden", at !== "work" && (at !== "make" || peeking));
   $("build").toggleAttribute("hidden", at !== "work");
   $("lines").toggleAttribute("hidden", at !== "fit"); $("lines").classList.toggle("still", !$("tilt").open);
+  $("corners").hidden = at !== "fit" || $("tilt").open;
+  $("spanSay").textContent = $("tilt").open || !$("corners").querySelector("i:not([hidden])") ? "線が奥の角に重なるまで動かします。" : "写真の白い丸をドラッグして、部屋の奥の角に重ねます。";
   $("wipe").hidden = !own;
   const note = at === "fit" ? shot.notes.join(" ") : at === "shoot" && stream && dim && !timer ? "部屋が暗めです。明かりをつけると、線を見つけやすくなります。" : "";
   $("notes").hidden = !note; if (note) $("notes").textContent = note;

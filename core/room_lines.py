@@ -78,6 +78,18 @@ def tilt_from_level(img, width, height, hfov_deg, pitch_deg):
                          tuple(Hm.flatten()[:8]), Image.Resampling.BICUBIC)
 
 
+def _turn(pitch_deg, yaw_deg):
+    """カメラの向き R=Ry@Rx(camera -> world。pitch=見上げ/見下ろし, yaw=左右の振り)。room_depth.py と同一。"""
+    p, y = math.radians(pitch_deg), math.radians(yaw_deg)
+    Rx = np.array([[1, 0, 0],
+                   [0, math.cos(p), -math.sin(p)],
+                   [0, math.sin(p),  math.cos(p)]])
+    Ry = np.array([[ math.cos(y), 0, math.sin(y)],
+                   [0, 1, 0],
+                   [-math.sin(y), 0, math.cos(y)]])
+    return Ry @ Rx
+
+
 def room_edges(width, height, hfov_deg, pitch_deg, yaw_deg,
                room_w, room_h, room_d, cam_height):
     """部屋(直方体シェル)の12辺。カメラ原点を内部に置く。y下向きなので床は +、天井は -。
@@ -93,17 +105,7 @@ def box_edges(view, xs, ys, zs):
     width, height, hfov_deg, pitch_deg, yaw_deg = view
     cx, cy = width / 2.0, height / 2.0
     f = (width / 2.0) / math.tan(math.radians(hfov_deg) / 2.0)
-
-    # カメラ回転(pitch=見上げ/見下ろし, yaw=左右の振り)。room_depth.py と同一。
-    p, y = math.radians(pitch_deg), math.radians(yaw_deg)
-    Rx = np.array([[1, 0, 0],
-                   [0, math.cos(p), -math.sin(p)],
-                   [0, math.sin(p),  math.cos(p)]])
-    Ry = np.array([[ math.cos(y), 0, math.sin(y)],
-                   [0, 1, 0],
-                   [-math.sin(y), 0, math.cos(y)]])
-    R = Ry @ Rx
-    Rt = R.T                      # world -> camera(投影用)
+    Rt = _turn(pitch_deg, yaw_deg).T        # world -> camera(投影用)
 
     # 8頂点を (i,j,k) で持つ。i:x, j:y, k:z の 0/1。
     verts = {(i, j, k): np.array([xs[i], ys[j], zs[k]], dtype=float)
@@ -139,6 +141,17 @@ def box_edges(view, xs, ys, zs):
     return segs
 
 
+def spot(view, point, y):
+    """box_edges の逆: 画素 point を通る視線が、高さ y の水平面(y 下向き。床は +、天井は -)に当たる所の
+    (左右 x, 奥行き z)。カメラの前で当たらなければ None。"""
+    width, height, hfov_deg, pitch_deg, yaw_deg = view
+    f = (width / 2.0) / math.tan(math.radians(hfov_deg) / 2.0)
+    ray = _turn(pitch_deg, yaw_deg) @ np.array([point[0] - width / 2.0, point[1] - height / 2.0, f])
+    if ray[1] * y <= 0 or ray[2] <= 0:
+        return None
+    return float(y / ray[1] * ray[0]), float(y / ray[1] * ray[2])
+
+
 def room_segments(*args):
     """room_edges の線分だけの一覧。足場と、画面版(app.py)の重ね表示の両方で使う。"""
     return list(room_edges(*args).values())
@@ -151,6 +164,17 @@ def room_faces(*args):
     """床・天井・左・右・奥の面を {名前: [(x,y), ...]} で返す(画素)。画面版の見本用。
     面は凸なので、その面の辺の端点を重心のまわりに並べれば多角形になる。"""
     return _faces(room_edges(*args), FACES)
+
+
+CORNERS = {"floor-left": (0, 0), "floor-right": (1, 0), "ceil-left": (0, 1), "ceil-right": (1, 1)}
+
+
+def room_corners(*args):
+    """奥の壁の角のうち、絵の中に入るものを {名前: (x,y)} で返す(画素)。"""
+    width, height = args[:2]
+    edges = room_edges(*args)
+    ends = {name: edges[(i, 0, 1), (i, 1, 1)][j] for name, (i, j) in CORNERS.items() if ((i, 0, 1), (i, 1, 1)) in edges}
+    return {name: p for name, p in ends.items() if 0 <= p[0] <= width and 0 <= p[1] <= height}
 
 
 def block_faces(view, cam_height, x0, x1, h0, h1, z0, z1):

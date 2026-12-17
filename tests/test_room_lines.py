@@ -93,6 +93,33 @@ class TestFaces(unittest.TestCase):
             self.assertGreater((n == 1).mean(), 0.98, (pitch, yaw))
 
 
+class TestSpot(unittest.TestCase):
+    def test_recovers_the_room_from_any_back_corner(self):
+        seen = set()
+        for hfov, pitch, yaw, (w, h, d, cam) in (
+                (75, 0, 0, (3.6, 3.0, 4.2, 1.15)), (76, 11, 9, (4.3, 3.0, 5.0, 1.15)), (95, -12, 25, (2.5, 2.4, 3.1, 1.6)),
+                (110, 20, -35, (8.0, 4.5, 6.0, 0.7)), (60, 5, 3, (1.2, 2.2, 9.5, 1.1))):
+            view = (1280, 720, hfov, pitch, yaw)
+            for name, point in room_lines.room_corners(*view, w, h, d, cam).items():
+                x, z = room_lines.spot(view, point, cam - h if name.startswith("ceil") else cam)
+                self.assertAlmostEqual(x, w / 2 if name.endswith("right") else -w / 2, places=6, msg=(view, name))
+                self.assertAlmostEqual(z, d, places=6, msg=(view, name))
+                seen.add(name)
+        self.assertEqual(seen, set(room_lines.CORNERS))
+
+    def test_hand_worked_point(self):
+        x, z = room_lines.spot((200, 200, 90, 0, 0), (0, 50), -1)       # 左へ 1、上へ 0.5、前へ 1 の視線
+        self.assertAlmostEqual(x, -2)
+        self.assertAlmostEqual(z, 2)
+
+    def test_rays_that_miss_give_none(self):
+        level = (200, 200, 90, 0, 0)
+        self.assertIsNone(room_lines.spot(level, (100, 150), -1))       # 下向きの視線は天井に当たらない
+        self.assertIsNone(room_lines.spot(level, (100, 50), 1))         # 上向きの視線は床に当たらない
+        self.assertIsNone(room_lines.spot(level, (100, 100), 1))        # 水平
+        self.assertIsNone(room_lines.spot((200, 200, 90, 0, 60), (200, 50), -1))     # 当たるが、奥の壁とは逆の側
+
+
 class TestDrawOrder(unittest.TestCase):
     def test_shelf_covers_what_is_on_it_when_seen_from_below(self):
         shelf, on_it = (-1.7, -0.75, 0.0, 2.25, 3.8, 4.2), (-1.62, -1.25, 2.25, 2.55, 3.85, 4.15)

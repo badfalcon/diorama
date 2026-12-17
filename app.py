@@ -158,6 +158,16 @@ def check_size(a):
     return size
 
 
+def pulled(view, size, corner):
+    """引っぱった奥の角が指の下に来るように、奥行きと幅を決め直した大きさ。指す先に床や天井が無ければ元のまま。"""
+    side, up = room_lines.CORNERS[corner["name"]]
+    hit = room_lines.spot(view, (corner["x"] * view[0], corner["y"] * view[1]), (size["camera"] - up * size["ceiling"]) / 100)
+    if not hit:
+        return size
+    new = {"depth": hit[1] * 100, "wide": hit[0] * (200 if side else -200)}
+    return {**size, **{k: round(min(max(v, SIZE[k][2]), SIZE[k][3])) for k, v in new.items()}}
+
+
 def places():
     """名前をつけて保存した場所(写真・角度・大きさ)。保存した順。"""
     return read_settings().get("places", [])
@@ -318,10 +328,12 @@ class Studio:
         write_settings(size=check_size(p))
         return {"photo": p["photo"], "width": w, "height": h, "ok": True, "notes": [], **{k: p[k] for k in ("hfov", "pitch", "yaw")}}
 
-    def room(self, photo, width, height, hfov, pitch, yaw, size=None):
+    def room(self, photo, width, height, hfov, pitch, yaw, size=None, corner=None):
         """部屋の線と面(足場と同じ計算)と、写真の中でこの角度に合う実際の線を返す
-        (幅・高さを 1 とした座標)。"""
+        (幅・高さを 1 とした座標)。corner は引っぱっている奥の角 {name, x, y}。"""
         size = size or room_size()
+        if corner:
+            size = pulled((width, height, hfov, pitch, yaw), size, corner)
         camera = size["camera"] / 100
         args = (width, height, hfov, pitch, yaw, size["wide"] / 100, size["ceiling"] / 100, size["depth"] / 100, camera)
         # 模型の家具は、部屋の大きさに合わせて伸び縮みさせる(左右・上下・奥行き)
@@ -331,7 +343,8 @@ class Studio:
             return [[x / width, y / height] for x, y in pts]
         real = (estimate_angle.matching_lines(*self.seen[photo], hfov, pitch, yaw)
                 if photo in self.seen else [])
-        return {"real": [unit((q[:2], q[2:])) for q in real],
+        return {"size": size, "corners": {k: unit([p])[0] for k, p in room_lines.room_corners(*args).items()},
+                "real": [unit((q[:2], q[2:])) for q in real],
                 "lines": [unit(s) for s in room_lines.room_segments(*args)],
                 "faces": {k: unit(v) for k, v in room_lines.room_faces(*args).items()},
                 # 並びは描く順(奥から手前)、step は積み上がる順
@@ -572,7 +585,7 @@ class Handler(BaseHTTPRequestHandler):
             with open(os.path.join(HERE, "gui", "ui.html"), encoding="utf-8") as f:
                 page = f.read()
             config = json.dumps({"moods": MOODS, "kinds": KINDS, "price": USD_PER_IMAGE, "matchOk": estimate_angle.MATCH_OK,
-                                 "limits": {k: v[2:] for k, v in SIZE.items()}, "sizeHelp": SIZE_HELP},
+                                 "limits": {k: v[2:] for k, v in SIZE.items()}},
                                 ensure_ascii=False).replace("<", "\\u003c")
             return self._send(page.replace("/*CONFIG*/null", config).encode(), "text/html; charset=utf-8")
         if path == "state":
@@ -636,7 +649,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(self.server.demo(bool(a.get("on"))))
             if path == "room":
                 size = check_size(a) if "camera" in a else None      # 決める前の試し見
-                return self._send(studio.room(a.get("photo"), *(float(a[k]) for k in ("width", "height", "hfov", "pitch", "yaw")), size))
+                return self._send(studio.room(a.get("photo"), *(float(a[k]) for k in ("width", "height", "hfov", "pitch", "yaw")), size, a.get("corner")))
             if path == "generate":
                 studio.start(a.get("photo"), a.get("prompt"), a.get("n"), a.get("angles"), a.get("key") or "")
             elif path == "stop":
