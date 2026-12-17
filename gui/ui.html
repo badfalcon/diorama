@@ -1,0 +1,1427 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Diorama | Meet の背景をつくる</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='3' fill='%2312303d'/%3E%3Cpath d='M4 5l7 6v10l-7 6M28 5l-7 6v10l7 6M11 11h10v10H11z' fill='none' stroke='%23ffce3a' stroke-width='2.4'/%3E%3C/svg%3E">
+<style>
+/* 左に大きな絵、右に白いボードの操作盤。ふだんは「つくる」「選ぶ」の 2 画面、場所を足すときだけ「撮る」「部屋に合わせる」。
+   色は建築模型の材料から: スタイロフォームの青、ボードの白、墨、マスキングテープの黄(部屋の線・境目と、次へ進むボタンだけ) */
+:root {
+  --ceil: #e3eff4; --wall-l: #b3d0dd; --wall-r: #cde2eb; --edge: #7fa8ba;
+  --board: #fff; --ink: #12303d; --ink-soft: #476370; --tape: #ffce3a; --alarm: #a3271c;
+  --head: "UD Digi Kyokasho NP-B", "UD デジタル 教科書体 NP-B", "UD デジタル 教科書体 NP", "BIZ UDPGothic", sans-serif;
+  --body: "BIZ UDPGothic", "BIZ UDPゴシック", "Yu Gothic UI", sans-serif;
+  color-scheme: light;
+  --settle: cubic-bezier(.2, .9, .25, 1); --spring: cubic-bezier(.3, 1.5, .5, 1);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; color: var(--ink); font: 16px/1.6 var(--body); }
+h1 { margin: 0; font: 700 26px/1.4 var(--head); text-wrap: balance; word-break: auto-phrase; }
+h1:focus { outline: none; }
+p { margin: 0; text-wrap: pretty; word-break: auto-phrase; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:disabled { cursor: default; }
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+
+.box { min-height: 100dvh; display: flex; flex-direction: column; background: var(--wall-l); }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 32px; padding: 6px 28px; background: var(--ceil); }
+header > b { font: 700 22px/1.4 var(--head); }
+header .side { display: flex; flex-wrap: wrap; align-items: center; gap: 0 24px; margin-left: auto; }
+nav { display: flex; gap: 24px; }
+nav button { min-height: 48px; padding: 0; border: 0; border-block: 4px solid transparent; background: none; }
+nav [aria-current="step"] { font-weight: 700; border-bottom-color: var(--ink); }
+nav button:hover:enabled:not([aria-current="step"]) { border-bottom-color: var(--wall-l); }
+nav :disabled { color: var(--ink-soft); }
+.link { min-height: 44px; padding: 0; border: 0; background: none; text-align: left; text-decoration: underline; text-underline-offset: 4px; }
+.link:hover:enabled { color: var(--ink-soft); }
+.link:disabled { opacity: .5; }
+
+.desk { flex: 1; display: flex; flex-wrap: wrap; justify-content: center; gap: 24px; padding: 24px 28px 28px; }
+/* 絵は、上の切り替えと下の一言まで窓に収まる大きさにする */
+.view { flex: 999 1 620px; min-width: 0; max-width: max(620px, calc((100dvh - 276px) * 16 / 9)); display: flex; flex-direction: column; gap: 14px; }
+.view:has(#tilt[open]:not([hidden])) { max-width: max(620px, calc((100dvh - 368px) * 16 / 9)); }      /* 開いたつまみの分だけ絵を縮める */
+.panel { flex: 1 1 320px; min-width: 0; padding: 24px; background: var(--board); border-radius: 4px; box-shadow: 0 6px 0 var(--edge); display: flex; }
+.panel section { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 20px; }
+.act { margin-top: auto; display: flex; flex-direction: column; gap: 14px; }
+.tabs { display: flex; flex-wrap: wrap; gap: 10px; }
+.tabs button { min-height: 44px; padding: 0 20px; border: 1px solid var(--ink); border-radius: 4px; background: none; font-weight: 700; transition: background .15s; }
+.tabs button:hover:enabled { background: var(--wall-r); }
+.tabs button[aria-pressed="true"] { background: var(--ink); color: var(--board); }
+.tabs button:disabled { opacity: .5; }
+.tabs .new { border-style: dashed; font-weight: 400; }
+.under { margin-top: 10px; font-size: 15px; }
+
+.stage { position: relative; margin: 10px; aspect-ratio: 16 / 9; overflow: hidden; background: #20343e; user-select: none; }
+.frame { border-radius: 4px; background: var(--board); box-shadow: 0 6px 0 var(--edge); }
+.stage.dropping { outline: 5px dashed var(--tape); outline-offset: -12px; }
+.stage > video, .stage > img, .stage > svg, .stage > canvas, .wipe > img, .wipe > input { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+#peek { position: absolute; right: 14px; bottom: 14px; min-height: 44px; padding: 0 16px; border: 0; border-radius: 4px; background: var(--ink); color: var(--board); }
+#peek:focus-visible { outline-color: var(--tape); }
+.stage > img { opacity: 0; transition: opacity .45s ease; }
+.stage > img.on { opacity: 1; }
+#plan path, .moods path { transition: fill .5s; }
+[data-face="ceil"] { fill: var(--c-ceil); } [data-face="floor"] { fill: var(--c-floor); } [data-face="left"] { fill: var(--c-left); }
+[data-face="right"] { fill: var(--c-right); } [data-face="back"] { fill: var(--c-back); }
+[data-mood="day"] { --c-back: #e9f1f3; --c-left: #cfdfe4; --c-ceil: #f7fbfc; --c-floor: #c9a77c; --c-right: #dceaf0; }
+[data-mood="night"] { --c-back: #c98f4e; --c-left: #9a6836; --c-ceil: #e8b36b; --c-floor: #7a4d2a; --c-right: #b57c40; }
+[data-mood="white"] { --c-back: #dcdcda; --c-left: #bfc0bf; --c-ceil: #f4f4f2; --c-floor: #a58d72; --c-right: #cfd0ce; }
+.line { fill: none; stroke: var(--ink); stroke-width: 3; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+#lines { cursor: grab; touch-action: none; }
+#lines:active { cursor: grabbing; }
+#lines .line { stroke: var(--tape); stroke-width: 4; }
+#lines .under { stroke: var(--ink); stroke-width: 7; }
+#lines .guide { stroke: var(--board); stroke-width: 2; stroke-dasharray: 7 7; }
+#lines .guide.under { stroke: var(--ink); stroke-width: 5; stroke-dasharray: none; opacity: .4; }
+.view { animation: stand .6s var(--settle) backwards; }
+.panel { animation: appear .4s ease .35s backwards; }
+@keyframes stand { from { transform: scale(.94); opacity: 0; } }
+@keyframes appear { from { opacity: 0; } }
+/* 測っている間: 黄色い線が写真の上を往復する */
+.stage.scan::after { content: ""; position: absolute; inset: 0 auto 0 0; width: 5px; background: var(--tape); box-shadow: 0 0 0 1px var(--ink); animation: scan 1.1s ease-in-out infinite alternate; }
+@keyframes scan { from { left: 0; } to { left: calc(100% - 5px); } }
+.stage.scan .empty p { padding: 6px 16px; border-radius: 3px; background: var(--ink); }
+#flash { position: absolute; inset: 0; z-index: 2; background: var(--board); opacity: 0; pointer-events: none; }
+.model [data-side] { stroke: var(--ink); stroke-width: 1.5; stroke-linejoin: round; vector-effect: non-scaling-stroke; fill: color-mix(in srgb, var(--c-back) 45%, #fff); transition: fill .5s; }
+.model [data-side="top"] { fill: #fff; }
+.model [data-side="side"], .model [data-side="under"] { fill: color-mix(in srgb, var(--c-left) 80%, #fff); }
+/* 初めての画面で 1 回だけ出す手引き */
+#hint { position: absolute; top: 20px; left: 50%; translate: -50% 0; z-index: 3; display: flex; gap: 14px; align-items: center; padding: 8px 10px 8px 18px; border-radius: 4px; background: var(--ink); color: var(--board); box-shadow: 0 5px 0 rgb(18 48 61 / .35); width: max-content; max-width: calc(100% - 32px); pointer-events: none; animation: drop .5s var(--spring) .9s backwards; }
+#hint .btn { flex: none; border-color: var(--board); pointer-events: auto; }
+#hint .btn:hover { background: var(--board); color: var(--ink); }
+#hint svg { flex: none; animation: tug 1.5s ease-in-out infinite alternate; }
+@keyframes drop { from { transform: translateY(-90px); opacity: 0; } }
+@keyframes tug { from { transform: translateX(-7px); } to { transform: translateX(7px); } }
+#toast { position: fixed; left: 50%; top: 84px; translate: -50% 0; z-index: 6; display: flex; gap: 18px; align-items: center; padding: 10px 12px 10px 20px; border-radius: 4px; background: var(--ink); color: var(--board); box-shadow: 0 5px 0 rgb(18 48 61 / .35); animation: drop .5s var(--spring); }
+#toast .btn { border-color: var(--board); }
+#toast .btn:hover { background: var(--board); color: var(--ink); }
+.scrap { position: fixed; z-index: 5; pointer-events: none; }
+
+/* 見比べ: 標準のスライダーを透明にして舞台いっぱいに敷き、境目と取っ手は別に描く */
+@property --at { syntax: "<percentage>"; inherits: true; initial-value: 34%; }
+.wipe { --at: 34%; position: absolute; inset: 0; }
+#ownHalf { clip-path: inset(0 calc(100% - var(--at)) 0 0); background: #20343e; }
+.wipe::before { content: ""; position: absolute; inset: 0 auto 0 var(--at); width: 4px; margin-left: -2px; background: var(--tape); z-index: 1; }
+.grip { position: absolute; top: 50%; left: var(--at); width: 48px; height: 48px; margin: -24px; border-radius: 4px; background: var(--tape); display: grid; place-items: center; z-index: 1; }
+.wipe > input { margin: 0; opacity: 0; cursor: ew-resize; z-index: 2; }
+.wipe:has(input:focus-visible) .grip { outline: 3px solid var(--board); box-shadow: 0 0 0 6px var(--ink); }
+.chip { position: absolute; top: 16px; padding: 5px 12px; border-radius: 3px; background: var(--ink); color: var(--board); z-index: 1; }
+.count { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; font: 700 min(40vh, 320px)/1 var(--head); color: var(--board); -webkit-text-stroke: 14px var(--ink); paint-order: stroke fill; }
+.empty { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 14px; padding: 24px; color: var(--board); text-align: center; }
+.empty p { max-width: 32em; }
+.empty .btn { border-color: var(--board); }
+.empty .btn:hover:enabled { background: var(--board); color: var(--ink); }
+.links { display: flex; flex-wrap: wrap; gap: 0 18px; }
+.says { position: absolute; inset: auto 0 0; z-index: 3; pointer-events: none; }
+.says > * { padding: 12px 18px; white-space: pre-line; overflow-wrap: anywhere; }
+.says > * { animation: rise .35s var(--settle); }
+@keyframes rise { from { transform: translateY(100%); } }
+#notes { background: var(--tape); }
+#alarm { display: flex; gap: 18px; align-items: center; justify-content: space-between; background: var(--alarm); color: var(--board); pointer-events: auto; max-height: 12em; overflow: auto; }
+#alarm .btn { flex: none; border-color: var(--board); }
+#alarm .btn:hover { background: var(--board); color: var(--ink); }
+#alarm :focus-visible { outline-color: var(--board); }
+
+.row { display: flex; gap: 10px; }
+.row > * { flex: 1 1 0; min-width: 0; }
+.btn { min-height: 48px; padding: 8px 12px; border: 1px solid var(--ink); border-radius: 4px; background: none; transition: background .15s, transform .12s, box-shadow .12s; }
+.btn:hover:enabled { background: var(--ceil); }
+.btn:active:enabled { transform: translateY(1px); }
+.btn:disabled { opacity: .5; }
+.btn.main { min-height: 68px; margin-bottom: 5px; border: 0; background: var(--tape); font-size: 21px; font-weight: 700; line-height: 1.3; box-shadow: 0 5px 0 #b98a0c; }
+.btn.main:active:enabled { transform: translateY(5px); box-shadow: 0 0 0 #b98a0c; }
+.btn.main:hover:enabled { background: #ffdc72; }
+.btn.main:disabled { box-shadow: none; background: var(--wall-r); opacity: 1; color: var(--ink-soft); }
+.field { display: grid; gap: 6px; }
+.name { font-weight: 700; }
+.soft { font-size: 14px; color: var(--ink-soft); }
+select, textarea, input[type=text], input[type=number] { width: 100%; min-height: 48px; padding: 8px 12px; border: 1px solid var(--ink); border-radius: 4px; background: var(--board); }
+.pick { display: flex; gap: 10px; min-width: 0; }
+.pick label { flex: 1 1 0; display: grid; place-items: center; min-height: 48px; background: var(--board); border-radius: 4px; box-shadow: inset 0 0 0 1px #8fa9b5; cursor: pointer; }
+.pick label:has(:checked) { font-weight: 700; background: var(--ceil); box-shadow: inset 0 0 0 3px var(--ink); }
+.pick label:hover:not(:has(:disabled), :has(:checked)) { box-shadow: inset 0 0 0 2px var(--ink-soft); }
+.pick label:has(:disabled) { opacity: .6; cursor: default; }
+.pick input, .moods input { position: absolute; opacity: 0; pointer-events: none; }
+.pick label:has(:focus-visible), .moods label:has(:focus-visible) { outline: 3px solid var(--ink); outline-offset: 2px; }
+#versusRow { display: grid; grid-template-columns: auto minmax(0, 320px); gap: 14px; align-items: center; justify-content: start; }
+.kinds { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#amount { align-items: center; gap: 8px; }
+#amount span { flex: 1; }
+#amount label { flex: 0 0 48px; min-height: 44px; }
+input[type=range] { width: 100%; height: 40px; margin: 0; accent-color: var(--ink); cursor: pointer; }
+.dial { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+.dial input { grid-column: 1 / -1; }
+.dial output { font-variant-numeric: tabular-nums; }
+.tall { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 14px; }
+.tall span { display: flex; align-items: center; gap: 8px; }
+.tall input { font-size: 18px; }
+#lines.still { pointer-events: none; }
+#tilt summary { min-height: 44px; padding: 10px 0; font-weight: 400; }
+#tilt .dials { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px 20px; padding-bottom: 8px; }
+.bar { grid-column: 1 / -1; height: 12px; margin-block: 14px; border-radius: 2px; background: var(--wall-r); box-shadow: inset 0 0 0 1px var(--ink-soft); overflow: hidden; }
+.bar i { display: block; height: 100%; width: 0; background: var(--tape); border-right: 2px solid var(--ink); transition: width .12s; }
+.moods { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.moods label { padding: 6px 4px 7px; border-radius: 4px; box-shadow: inset 0 0 0 1px #8fa9b5; font-size: 15px; text-align: center; cursor: pointer; }
+.moods svg { display: block; width: 100%; aspect-ratio: 16 / 9; margin-bottom: 4px; }
+.moods label:hover { box-shadow: inset 0 0 0 2px var(--ink-soft); }
+.moods label:has(:checked) { font-weight: 700; box-shadow: inset 0 0 0 3px var(--ink); }
+
+.strip { display: flex; flex-direction: column; gap: 10px; list-style: none; margin: 0; padding: 0; }
+#strip { position: relative; max-height: max(306px, calc(100dvh - 480px)); overflow-y: auto; scrollbar-color: var(--ink-soft) transparent; scrollbar-width: thin; }
+.strip button, .strip .cell { display: grid; grid-template-columns: 124px minmax(0, 1fr); align-items: center; gap: 14px; width: 100%; padding: 8px; border: 0; border-radius: 4px; background: none; box-shadow: inset 0 0 0 1px #8fa9b5; text-align: left; line-height: 1.45; }
+.strip button:hover { box-shadow: inset 0 0 0 2px var(--ink-soft); }
+.strip button:focus-visible { outline-offset: -5px; }
+.strip img, .wait { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 2px; background: var(--wall-l); }
+.strip small { display: block; font-size: 14px; font-weight: 400; color: var(--ink-soft); }
+.strip [aria-current="true"] { font-weight: 700; background: var(--ceil); box-shadow: inset 0 0 0 3px var(--ink); }
+.wait { position: relative; overflow: hidden; }
+.wait.now::after { content: ""; position: absolute; inset: auto 0 0; height: 8px; background: var(--tape); animation: sway 1.6s ease-in-out infinite alternate; }
+@keyframes sway { from { transform: translateX(-70%); } to { transform: translateX(70%); } }
+
+dialog { width: min(500px, calc(100vw - 32px)); border: 0; border-radius: 4px; padding: 28px 30px; background: var(--board); color: var(--ink); box-shadow: 0 10px 0 rgb(18 48 61 / .35); }
+dialog:modal { overscroll-behavior: contain; }
+dialog::backdrop { background: rgb(18 48 61 / .45); overflow: hidden; overscroll-behavior: contain; }
+/* 窓は下から持ち上がって開き、沈んで閉じる */
+dialog, dialog::backdrop { opacity: 0; transition-property: opacity, transform, display, overlay; transition-duration: .28s; transition-timing-function: var(--settle); transition-behavior: allow-discrete; }
+dialog { transform: translateY(36px); }
+dialog[open] { opacity: 1; transform: none; @starting-style { opacity: 0; transform: translateY(36px); } }
+dialog[open]::backdrop { opacity: 1; @starting-style { opacity: 0; } }
+dialog form { display: flex; flex-direction: column; gap: 16px; }
+dialog h2 { margin: 0 0 2px; font-size: 14px; }
+.part { display: grid; gap: 8px; }
+.part { align-content: start; padding-top: 14px; border-top: 1px solid var(--wall-l); }
+.parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 22px 28px; }
+.where { overflow-wrap: anywhere; }
+.check { display: flex; gap: 10px; align-items: center; min-height: 32px; cursor: pointer; }
+.check input { width: 20px; height: 20px; margin: 0; accent-color: var(--ink); }
+dialog.wide { width: min(1080px, calc(100vw - 32px)); }
+dialog.mid { width: min(720px, calc(100vw - 32px)); }
+.scene { position: relative; aspect-ratio: 16 / 9; overflow: hidden; background: #20343e; border-radius: 3px; }
+.scene > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.scene .tape { fill: none; stroke: var(--tape); stroke-width: 4; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+#tourText { min-height: 5em; display: grid; gap: 4px; align-content: start; }
+.dots { display: flex; gap: 10px; justify-content: center; }
+.dots i { width: 34px; height: 6px; border-radius: 2px; background: var(--wall-l); transition: background .3s; }
+.dots .on { background: var(--ink); }
+.tips { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 18px; margin: 0; padding: 0; list-style: none; }
+.tips .scene { margin-bottom: 6px; }
+.tips b { display: inline-block; margin-right: 8px; padding: 0 8px; border-radius: 3px; background: var(--ink); color: var(--board); }
+.tips .no b { background: var(--alarm); }
+details { border-bottom: 1px solid var(--wall-l); }
+summary { padding: 10px 0; cursor: pointer; font-weight: 700; }
+details p { padding: 0 0 14px 1.1em; }
+kbd { display: inline-block; min-width: 2.2em; padding: 1px 8px; border: 1px solid var(--ink-soft); border-bottom-width: 3px; border-radius: 4px; font: inherit; text-align: center; }
+.keys { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px 20px; margin: 0; padding: 0; list-style: none; }
+.all { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 20px 18px; margin: 0; padding: 4px; list-style: none; }
+.all button.pic { display: block; width: 100%; padding: 0; border: 0; background: none; text-align: left; }
+.all img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border: 4px solid var(--ceil); border-radius: 3px; transition: border-color .15s, transform .25s var(--settle); }
+.all .pic:hover img { border-color: var(--ink-soft); transform: scale(1.02); }
+.all [aria-current="true"] img { border-color: var(--ink); }
+.all .links { justify-content: space-between; }
+.steps { list-style: none; padding: 0 !important; }
+.steps li { display: grid; grid-template-columns: 92px 1fr; gap: 16px; align-items: center; }
+dialog ol { margin: 0; padding-left: 1.5em; display: grid; gap: 10px; font-size: 15px; }
+dialog .btn:not(.main):hover { background: var(--ceil); }
+textarea { display: block; resize: vertical; line-height: 1.6; }
+#key, #newKey { -webkit-text-security: disc; }   /* type=password だとブラウザが保存を勧めてくる */
+
+.keypage { justify-self: start; }
+@media (min-width: 1016px) { .panel { max-width: 460px; } }      /* 絵の横に並ぶ幅のときだけ */
+@media (max-height: 800px) {
+  .desk { padding-block: 16px 20px; }
+  .view { max-width: max(620px, calc((100dvh - 258px) * 16 / 9)); }
+  .view:has(#tilt[open]:not([hidden])) { max-width: max(560px, calc((100dvh - 350px) * 16 / 9)); }
+  #tilt .btn { min-height: 40px; padding-block: 4px; }
+  .panel { padding: 18px 22px; }
+  .panel section { gap: 14px; }
+  .btn.main { min-height: 60px; }
+  .pick label, #amount label { min-height: 40px; }
+  input[type=range] { height: 34px; }
+}
+/* 動きの有無は設定で決める(最初は Windows の「アニメーション効果」に合わせる) */
+[data-motion="off"] :is(*, *::before, *::after, *::backdrop) { animation: none !important; transition: none !important; }
+</style>
+</head>
+<body>
+<div class="box">
+  <header>
+    <b>Diorama</b>
+    <nav aria-label="画面" id="daily"><button data-go="make">つくる</button><button data-go="pick">選ぶ</button></nav>
+    <nav aria-label="場所を追加する手順" id="adding" hidden><button data-go="shoot">1 撮る</button><button data-go="fit">2 部屋に合わせる</button></nav>
+    <div class="side"><button class="link" id="leaveAdd">やめて戻る</button><button class="link" id="help">使い方</button><button class="link" id="setup">設定</button><button class="btn" id="demoOff" hidden>お試しを終える</button></div>
+  </header>
+
+  <main class="desk">
+    <div class="view">
+      <div class="tabs" id="placeBar" data-on="make work" role="group" aria-label="場所"></div>
+      <div class="tabs" id="looks" data-on="pick tune" role="group" aria-label="見かた"><button data-look="me">自分を重ねる</button><button data-look="own">元の部屋と見比べる</button><button data-look="room">部屋だけ</button></div>
+      <div class="frame"><div class="stage" id="stage">
+        <video id="video" muted playsinline hidden></video>
+        <img id="imgA" alt=""><img id="imgB" alt="">
+        <svg id="plan" viewBox="0 0 1 1" preserveAspectRatio="none" role="img" aria-label="生成サービスに送る線画と同じ形の、空の部屋" hidden></svg>
+        <svg id="build" viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true" class="model" hidden></svg>
+        <svg id="lines" viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true" hidden></svg>
+        <div class="wipe" id="wipe" hidden>
+          <img id="ownHalf" alt="">
+          <span class="grip" aria-hidden="true"><svg width="28" height="20" viewBox="0 0 28 20" fill="none" stroke="#12303d" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4L3 10l6 6M19 4l6 6-6 6"/></svg></span>
+          <span class="chip" id="leftChip" style="left: 16px">元の部屋</span><span class="chip" style="right: 16px">つくった部屋</span>
+          <input type="range" id="border" min="0" max="100" value="34" aria-label="元の部屋と、つくった部屋の境目">
+        </div>
+        <canvas id="me" role="img" aria-label="背景に重ねた自分" style="pointer-events: none" hidden></canvas>
+        <button id="peek" data-on="make" aria-pressed="false"></button>
+        <div class="empty" id="empty"><p id="emptyText"></p><button class="btn" id="retry" hidden>カメラを開く</button></div>
+        <div class="count" id="count" aria-hidden="true" hidden></div>
+        <div id="hint" role="status" hidden><svg width="34" height="22" viewBox="0 0 34 22" fill="none" stroke="#ffce3a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4L2 11l7 7M25 4l7 7-7 7M3 11h28"/></svg><span id="hintText"></span><button class="btn" id="hintOff">わかった</button></div>
+        <div id="flash"></div>
+        <div class="says"><p id="notes" hidden></p><div id="alarm" role="alert" hidden><span id="alarmText" style="flex: 1"></span><button class="btn" id="alarmDo" hidden></button><button class="btn" id="alarmOff">閉じる</button></div></div>
+      </div></div>
+
+      <p class="under" data-on="shoot">写真はこの PC の中だけで使い、外に送りません。</p>
+      <details class="under" id="tilt" data-on="fit"><summary>線の傾きが部屋と違うとき</summary>
+        <p>写真の上をドラッグするか、下のつまみを動かして、黄色い線がいちばん増えるところを探します。</p>
+        <div class="dials">
+          <div class="dial"><label for="pitch">上下の向き</label><output for="pitch"></output><input type="range" id="pitch" min="-30" max="35" step="0.5"></div>
+          <div class="dial"><label for="yaw">左右の向き</label><output for="yaw"></output><input type="range" id="yaw" min="-45" max="45" step="0.5"></div>
+          <div class="dial"><label for="hfov">写る広さ</label><output for="hfov"></output><input type="range" id="hfov" min="45" max="120" step="0.5"></div>
+          <div class="dial"><span id="fitName">黄色い線</span><output id="fitText"></output><div class="bar" id="fitBar" role="meter" aria-labelledby="fitName" aria-valuemin="0" aria-valuemax="100"><i></i></div></div>
+        </div>
+        <div class="row"><button class="btn" id="undo">元に戻す</button><button class="btn" id="redo">やり直す</button><button class="btn" id="auto">はじめの傾きに戻す</button></div>
+      </details>
+      <div class="under" data-on="make"><p id="placeSay"></p>
+        <div class="links"><button class="link" id="reshoot">部屋を撮り直す</button><button class="link" id="refit">線を合わせ直す</button><button class="link" id="dropPlace">この場所を消す</button></div></div>
+      <p class="under" id="lookSay" data-on="pick tune"></p>
+      <div id="versusRow"><label class="name" for="versus">左に置く部屋</label><select id="versus"></select></div>
+    </div>
+
+    <div class="panel">
+      <section data-screen="shoot">
+        <h1 tabindex="-1">会議のときの向きで、部屋を撮る</h1>
+        <p id="shootSay" aria-live="polite"></p>
+        <div class="field"><label class="name" for="camera">カメラ</label><select id="camera"></select></div>
+        <div class="field" role="radiogroup" aria-labelledby="timerName"><span class="name" id="timerName">席を離れる時間</span><div class="pick" id="timer">
+          <label><input type="radio" name="timer" value="5" checked>5 秒</label>
+          <label><input type="radio" name="timer" value="10">10 秒</label>
+          <label><input type="radio" name="timer" value="20">20 秒</label></div></div>
+        <div class="links"><button class="link" id="tips">撮り方のコツ</button><button class="link" id="resume">前の写真から続ける</button></div>
+        <div class="act"><button class="btn main" id="shoot" disabled>撮る</button>
+          <button class="btn" id="choose">手持ちの写真を使う</button>
+          <input type="file" id="file" accept="image/jpeg,image/png" aria-label="手持ちの写真" hidden></div>
+      </section>
+
+      <section data-screen="fit" hidden>
+        <h1 tabindex="-1">黄色い線を、部屋の角に合わせる</h1>
+        <div class="field"><p>床からの高さを測って入れます。</p><div class="tall" id="heights"></div></div>
+        <div class="field"><p>線が奥の角に重なるまで動かします。</p><div id="spans"></div></div>
+        <p id="sizeBad" role="alert" style="color: var(--alarm)"></p>
+        <div class="act"><div class="field" id="naming"><label class="name" for="placeName">この場所の名前</label><input type="text" id="placeName" maxlength="20" autocomplete="off" placeholder="自宅、職場など"></div>
+          <button class="btn main" id="placeSave"></button></div>
+      </section>
+
+      <section data-screen="make" hidden>
+        <h1 tabindex="-1">どんな部屋にしますか</h1>
+        <div class="pick kinds" id="kinds" role="radiogroup" aria-label="部屋の種類"></div>
+        <div class="moods" id="moods" role="radiogroup" aria-label="光"></div>
+        <button class="link" id="edit" style="align-self: start">文章で細かく頼む</button>
+        <div class="act">
+          <div class="pick" id="amount" role="radiogroup" aria-label="つくる枚数"><span>枚数</span>
+            <label><input type="radio" name="n" value="1" aria-label="1 枚" checked>1</label>
+            <label><input type="radio" name="n" value="2" aria-label="2 枚">2</label>
+            <label><input type="radio" name="n" value="3" aria-label="3 枚">3</label></div>
+          <button class="btn main" id="go"></button>
+          <p class="soft">送るのは線画と文章だけで、写真は送りません。<span id="monthSay"></span></p></div>
+      </section>
+
+      <section data-screen="work" hidden>
+        <h1 tabindex="-1" id="workTitle"></h1>
+        <p id="workSay"></p>
+        <ul class="strip" id="slots" aria-label="つくっている部屋"></ul>
+        <p class="soft">できた部屋は、押すと大きく見られます。</p>
+        <div class="act"><button class="btn" id="stop">いまの 1 枚で止める</button></div>
+      </section>
+
+      <section data-screen="pick" hidden>
+        <h1 tabindex="-1">どれを使いますか</h1>
+        <ul class="strip" id="strip" aria-label="一緒につくった部屋"></ul>
+        <p id="pickSay">角度が少しずれています。つくり直すと、合うことがあります。</p>
+        <div class="links"><button class="link" id="fav"></button><button class="link" id="again">似た別案</button><button class="link" id="drop">消す</button></div>
+        <button class="link" id="past" style="align-self: start; margin-top: -16px">これまでの背景をぜんぶ見る</button>
+        <div class="act"><button class="btn main" id="use">Meet の背景にする</button>
+          <div class="row"><button class="btn" id="finish">明るさを直す</button><button class="btn" id="more"></button></div></div>
+      </section>
+
+      <section data-screen="tune" hidden>
+        <h1 tabindex="-1">自分の映りに合わせる</h1>
+        <p>元の絵は残り、料金はかかりません。</p>
+        <div>
+          <div class="dial"><label class="name" for="bright">明るさ</label><output for="bright"></output><input type="range" id="bright" min="-80" max="80" value="0"></div>
+          <div class="dial"><label class="name" for="warm">色あい</label><output for="warm"></output><input type="range" id="warm" min="-100" max="100" value="0"></div>
+          <div class="dial"><label class="name" for="blur">ぼかし</label><output for="blur"></output><input type="range" id="blur" min="0" max="30" step="0.5" value="0"></div>
+        </div>
+        <div class="act"><button class="btn main" id="keep">この明るさで保存</button>
+          <div class="row"><button class="btn" id="flat">最初に戻す</button><button class="btn" id="leave">やめる</button></div></div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<dialog id="useBox" aria-labelledby="useTitle" closedby="any"><form method="dialog">
+  <h1 id="useTitle">Meet の背景にする</h1>
+  <ol class="steps">
+    <li><svg viewBox="0 0 92 52" aria-hidden="true"><rect x="1" y="1" width="90" height="50" rx="3" fill="#e3eff4"/><rect x="14" y="16" width="64" height="20" rx="3" fill="#ffce3a"/><path d="M28 26h36" stroke="#12303d" stroke-width="4"/></svg><span>1. 下のボタンで、この 1 枚を入れたフォルダの場所をコピーします。</span></li>
+    <li><svg viewBox="0 0 92 52" aria-hidden="true"><rect x="1" y="1" width="90" height="50" rx="3" fill="#e3eff4"/><path d="M8 10h22v14H8zM35 10h22v14H35zM8 29h22v14H8zM35 29h22v14H35z" fill="#a9cbd9"/><path d="M62 10h22v14H62z" fill="#ffce3a"/><path d="M73 12.500v9M68.500 17h9" stroke="#12303d" stroke-width="2.500"/></svg><span>2. Meet の背景を選ぶ画面で、画像を追加するボタンを押します。</span></li>
+    <li><svg viewBox="0 0 92 52" aria-hidden="true"><rect x="1" y="1" width="90" height="50" rx="3" fill="#e3eff4"/><path d="M8 8h76v18H8z" fill="#cde2eb"/><path d="M8 32h50v12H8z" fill="#fff" stroke="#12303d"/><path d="M13 38h34" stroke="#12303d" stroke-width="3"/><path d="M63 32h21v12H63z" fill="#ffce3a"/></svg><span>3. ファイルを選ぶ窓が開いたら、Ctrl+V、Enter の順に押します。出てきた 1 枚を選んで「開く」を押します。</span></li></ol>
+  <button type="button" class="btn main" id="copy" autofocus></button>
+  <div class="row"><button type="button" class="btn" id="reveal">フォルダを開く</button><button class="btn">閉じる</button></div>
+</form></dialog>
+
+<dialog id="wordsBox" aria-labelledby="wordsTitle" closedby="any"><form method="dialog">
+  <h1 id="wordsTitle">部屋の説明</h1>
+  <p id="wordsHint">英語で書くと安定します。部屋の種類や光を選び直すと入れ替わり、空にすると元の文章に戻ります。</p>
+  <textarea id="prompt" rows="6" spellcheck="false" aria-labelledby="wordsTitle" aria-describedby="wordsHint" autofocus></textarea>
+  <button class="btn main">これでよい</button>
+</form></dialog>
+
+<dialog id="keyBox" aria-labelledby="keyTitle" closedby="any"><form method="dialog">
+  <h1 id="keyTitle">Comfy の API キー</h1>
+  <ol><li>発行ページを開き、Comfy のアカウントで入ります。</li><li>新しいキーを作り、表示された文字をコピーします。</li><li>下の欄に貼り付けます。</li></ol>
+  <button type="button" class="btn keypage">キーの発行ページを開く</button>
+  <p id="keyHint">画像をつくるには、Comfy の残高が必要です。キーは一度入れれば、次からは聞きません(この PC の Windows の環境変数 COMFY_API_KEY に保存します)。</p>
+  <input type="text" id="key" autocomplete="off" spellcheck="false" aria-labelledby="keyTitle" aria-describedby="keyHint" autofocus>
+  <button class="btn main" value="ok" id="keyOk"></button>
+</form></dialog>
+
+<dialog id="setupBox" class="mid" aria-labelledby="setupTitle" closedby="any"><form method="dialog">
+  <h1 id="setupTitle" tabindex="-1" autofocus>設定</h1>
+  <div class="parts"><div class="part"><h2>背景の保存先</h2><p class="where" id="where"></p>
+    <div class="row"><button type="button" class="btn" id="move"></button><button type="button" class="btn" id="open">フォルダを開く</button></div>
+    <p id="moveSay">変えると、次の写真と背景から新しい場所に保存します。これまでの背景は元の場所に残ります。</p></div>
+  <div class="part"><h2><label for="newKey">Comfy の API キー</label></h2><p id="keySay" aria-live="polite"></p>
+    <input type="text" id="newKey" autocomplete="off" spellcheck="false" placeholder="新しいキー">
+    <div class="row"><button type="button" class="btn" id="keySave">登録する</button><button type="button" class="btn" id="keyDrop">登録を消す</button></div>
+    <button type="button" class="link keypage" style="justify-self: start">キーの発行ページを開く</button></div>
+  <div class="part"><h2>作業用の画像</h2><p id="wasteSay"></p>
+    <button type="button" class="btn" id="clean">ごみ箱に入れて片付ける</button></div>
+  <div class="part"><h2>画面</h2>
+    <label class="check"><input type="checkbox" id="motion">動きをつける</label>
+    <label class="check"><input type="checkbox" id="sound">音で知らせる(撮影の合図と、できあがり)</label></div></div>
+  <p id="setupBad" role="alert" style="color: var(--alarm)"></p>
+  <button class="btn">閉じる</button>
+</form></dialog>
+
+<dialog id="tourBox" class="mid" aria-labelledby="tourTitle"><form method="dialog">
+  <div class="scene"><svg id="tourScene" viewBox="0 0 1 1" preserveAspectRatio="none" class="model" data-mood="day" aria-hidden="true"></svg></div>
+  <div id="tourText" aria-live="polite"><h1 id="tourTitle" tabindex="-1"></h1><p id="tourSay"></p></div>
+  <div class="dots" id="dots" aria-hidden="true"></div>
+  <div class="row"><button type="button" class="btn" id="tourBack"></button><button type="button" class="btn main" id="tourNext" autofocus></button></div>
+</form></dialog>
+
+<dialog id="tipsBox" class="mid" aria-labelledby="tipsTitle" closedby="any"><form method="dialog">
+  <h1 id="tipsTitle">撮り方のコツ</h1>
+  <ul class="tips" id="tipsList"></ul>
+  <button class="btn" autofocus>閉じる</button>
+</form></dialog>
+
+<dialog id="helpBox" class="mid" aria-labelledby="helpTitle" closedby="any"><form method="dialog">
+  <h1 id="helpTitle" tabindex="-1" autofocus>使い方</h1>
+  <div class="row"><button type="button" class="btn" id="tourAgain">はじめの案内を見る</button><button type="button" class="btn" id="demoOn">料金なしで試す</button></div>
+  <div>
+    <details><summary>黄色い線が少ない、角度が合わない</summary><p>天井と壁の境目や、棚・ドアの縁が写るように撮り直すと合いやすくなります。それでも合わないときは、「線の傾きが部屋と違うとき」を開き、写真の上をドラッグして、黄色い線がいちばん増えるところを探してください。</p></details>
+    <details><summary>床からの高さの測り方</summary><p>メジャーか、iPhone の「計測」アプリで測れます。レンズは床からカメラのレンズまで、天井は床から天井までの高さです。奥の壁までと左右の幅は、黄色い線が角に重なれば測らなくて構いません。カメラが部屋の真ん中にないと片側だけ合うので、広く映っている側に合わせてください。</p></details>
+    <details><summary>カメラが開かない</summary><p>Meet など、カメラを使っているアプリを閉じてから「カメラを開く」を押してください。手持ちの写真を使うこともできます。</p></details>
+    <details><summary>つくれなかったと出る</summary><p>Comfy の残高とキーを確かめてください。途中まで出来た背景は残ります。残りの枚数だけ、続けてつくれます。</p></details>
+    <details><summary>自分が背景から浮いて見える</summary><p>背景を選ぶ画面では、Meet に入る前に見え方を確かめられます。浮いて見えるときは「明るさを直す」で、明るさと色あいを自分に近づけ、少しぼかしてください。</p></details>
+    <details><summary>写真や映像はどこかに送られる?</summary><p>送られません。重ねた自分の映像も、この PC の中だけで処理し、保存しません。生成サービスに送るのは、角度だけを写した線画と、部屋の説明の文章です。</p></details>
+    <details><summary>消した背景を戻したい</summary><p>消した直後なら「元に戻す」か Ctrl+Z で戻せます。Diorama を閉じたあとは、Windows のごみ箱に入っています。</p></details>
+  </div>
+  <div class="part"><h2>キーボード</h2><ul class="keys"><li><kbd>Space</kbd> 撮る、保存する、Meet の背景にする</li><li><kbd>Esc</kbd> 撮影をやめる</li><li><kbd>←</kbd> <kbd>→</kbd> 前後の背景</li><li><kbd>F</kbd> お気に入り</li><li><kbd>Delete</kbd> 背景を消す</li><li><kbd>Ctrl</kbd>+<kbd>Z</kbd> 元に戻す</li><li><kbd>G</kbd> これまでの背景</li><li><kbd>?</kbd> この画面</li></ul></div>
+  <div class="row"><button type="button" class="btn" id="report">困ったときの記録を保存</button><button class="btn">閉じる</button></div>
+</form></dialog>
+
+<dialog id="allBox" class="wide" aria-labelledby="allTitle" closedby="any"><form method="dialog">
+  <h1 id="allTitle" tabindex="-1" autofocus>これまでの背景</h1>
+  <label class="check"><input type="checkbox" id="onlyFav">お気に入りだけ</label>
+  <p id="allNone" hidden>まだありません。背景を選ぶ画面で「お気に入り」を押すと、ここに集まります。</p>
+  <ul class="all" id="all"></ul>
+  <button class="btn">閉じる</button>
+</form></dialog>
+
+<div id="toast" role="status" hidden><span id="toastText"></span><button class="btn" id="toastDo">元に戻す</button></div>
+<svg width="0" height="0" style="position: absolute" aria-hidden="true"><filter id="tint" color-interpolation-filters="sRGB"><feComponentTransfer id="tintG"><feFuncR type="gamma"/><feFuncG type="gamma"/><feFuncB type="gamma"/></feComponentTransfer><feColorMatrix id="tintM" result="sharp"/><feGaussianBlur id="tintB" result="soft"/><feMerge><feMergeNode in="sharp"/><feMergeNode in="soft"/><feMergeNode in="soft"/><feMergeNode in="soft"/></feMerge></filter></svg>
+
+<script>
+"use strict";
+const CONFIG = /*CONFIG*/null;
+const $ = id => document.getElementById(id);
+const DIALS = ["hfov", "pitch", "yaw"];
+const picked = name => document.querySelector(`input[name=${name}]:checked`).value;
+const full = name => `img/${name}`, thumb = name => `img/${name}?w=1`;
+
+let stream = null, camSeq = 0, timer = 0, left = 0, audio = null;
+let place = "shoot";        // いまの画面: make(つくる) / pick(選ぶ) / tune(明るさを直す)、場所を足すときは shoot(撮る) / fit(合わせる)
+let shot = null;            // 撮った写真と推定した角度
+let adjusted = false;       // 手で角度を変えたか
+let chosen = "";            // 選ぶ画面で見ている候補のファイル名
+let state = { busy: false, items: [], places: [], hasKey: false, batch: "", done: 0, total: 0, error: "" };
+let poll = 0, measuring = false, asking = false, since = 0, finished = false;
+
+/* 動き。設定で切ってあれば何もしない */
+const root = document.documentElement;
+root.dataset.motion = localStorage.motion || (matchMedia("(prefers-reduced-motion: reduce)").matches ? "off" : "on");
+const SETTLE = "cubic-bezier(.2, .9, .25, 1)", SPRING = "cubic-bezier(.3, 1.5, .5, 1)";
+const moves = () => root.dataset.motion === "on";
+const move = (el, frames, opt) => moves() ? el.animate(frames, { duration: 400, easing: SETTLE, fill: "backwards", ...opt }) : null;
+
+async function call(path, body) {
+  const raw = body instanceof Blob;
+  const res = await fetch(path, body === undefined ? {} : { method: "POST", body: raw ? body : JSON.stringify(body) })
+    .catch(() => { throw new Error("Diorama の本体とつながりません。この画面を閉じて、開き直してください。"); });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error);
+  return data;
+}
+function alarm(text, label, run) {
+  $("alarmText").textContent = text || ""; $("alarm").hidden = !text;
+  $("alarmDo").hidden = !label; $("alarmDo").textContent = label || ""; $("alarmDo").onclick = run || null;
+}
+$("alarmOff").onclick = () => alarm("");
+
+/* ---- カメラ ---- */
+const CAMERA_ERRORS = {
+  NotAllowedError: "カメラの使用が許可されていません。画面上部の許可の表示か、Windows の設定「プライバシーとセキュリティ」の「カメラ」を確かめてください。",
+  NotReadableError: "カメラを開けません。Meet など、カメラを使っているアプリを閉じてください。",
+  NotFoundError: "カメラが見つかりません。つないでから、もう一度開いてください。",
+};
+const cameraError = e => CAMERA_ERRORS[e.name] || `カメラを開けません(${e.name})。`;
+/* 前に選んだカメラを開く。外されていれば、いまあるものを開く */
+async function getCamera(size) {
+  const want = localStorage.camera, ask = video => navigator.mediaDevices.getUserMedia({ video });
+  try { return await ask(want ? { ...size, deviceId: { exact: want } } : size); }
+  catch (e) { if (!want || e.name !== "OverconstrainedError") throw e; delete localStorage.camera; return ask(size); }
+}
+async function openCamera() {
+  closeCamera();
+  const seq = ++camSeq;
+  blank("カメラを開いています …"); render();
+  try {
+    const s = await getCamera({ width: { ideal: 2560 }, height: { ideal: 1440 } });
+    if (seq !== camSeq) return s.getTracks().forEach(t => t.stop());
+    stream = s;
+    s.getVideoTracks()[0].onended = () => { if (stream === s) { closeCamera(); blank("カメラの映像が途切れました。", true); render(); } };
+    $("video").srcObject = s;
+    await $("video").play();
+    const now = s.getVideoTracks()[0].getSettings().deviceId;
+    const list = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "videoinput");
+    if (seq !== camSeq) return;
+    $("camera").replaceChildren(...list.map((d, i) => new Option(d.label || `カメラ ${i + 1}`, d.deviceId, false, d.deviceId === now)));
+    blank("");
+  } catch (e) {
+    if (seq !== camSeq) return;
+    closeCamera();
+    blank(cameraError(e), true);
+  }
+  render();
+}
+function closeCamera() {
+  camSeq++; cancelShot();
+  stream?.getTracks().forEach(t => t.stop());
+  stream = null; $("video").srcObject = null;
+}
+function blank(text, retry) { $("emptyText").textContent = text; $("empty").hidden = !text; $("retry").hidden = !retry; }
+
+function beep(freq, ms) {
+  if (localStorage.sound === "off") return;
+  audio ??= new AudioContext();
+  const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime;
+  o.frequency.value = freq; g.gain.setValueAtTime(.25, t); g.gain.exponentialRampToValueAtTime(.001, t + ms / 1000);
+  o.connect(g).connect(audio.destination); o.start(t); o.stop(t + ms / 1000);
+}
+function cancelShot() { clearInterval(timer); timer = 0; $("count").hidden = true; }
+$("shoot").onclick = () => {
+  if (timer) { cancelShot(); return render(); }
+  alarm(""); audio ??= new AudioContext();
+  left = +picked("timer");
+  const tick = () => { $("count").textContent = left; $("count").hidden = false; if (left <= 3) beep(660, 120);
+    move($("count"), [{ transform: "scale(1.7)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 380, easing: SPRING }); };
+  timer = setInterval(() => { if (--left > 0) tick(); else { cancelShot(); beep(1320, 350); take(); } }, 1000);
+  tick(); render();
+};
+async function take() {
+  const v = $("video"), c = document.createElement("canvas");
+  c.width = v.videoWidth; c.height = v.videoHeight;
+  c.getContext("2d").drawImage(v, 0, 0);
+  move($("flash"), [{ opacity: .95 }, { opacity: 0 }], { duration: 450, easing: "ease-out" });
+  usePhoto(await new Promise(done => c.toBlob(done, "image/jpeg", .95)));
+}
+
+/* 暗い部屋では線を見つけにくいので、撮る前に知らせる */
+let dim = false;
+setInterval(() => {
+  if (!stream || place !== "shoot" || document.hidden) return;
+  const c = document.createElement("canvas"); c.width = 32; c.height = 18;
+  const g = c.getContext("2d", { willReadFrequently: true }); g.drawImage($("video"), 0, 0, 32, 18);
+  const px = g.getImageData(0, 0, 32, 18).data;
+  let sum = 0; for (let i = 0; i < px.length; i += 4) sum += px[i] * .3 + px[i + 1] * .59 + px[i + 2] * .11;
+  const now = sum / (px.length / 4) < 50;
+  if (now !== dim) { dim = now; render(); }
+}, 1000);
+
+/* ---- 写真と角度 ---- */
+const usePhoto = blob => measure(URL.createObjectURL(blob), () => call("photo", blob));
+async function measure(own, ask, to = "fit") {
+  if (measuring || state.busy) return;
+  measuring = true; closeCamera(); go("shoot", false);
+  blank("部屋の角度を測っています …"); render();
+  setPicture(own, "撮った自分の部屋"); $("stage").classList.add("scan");
+  try { shot = await ask(); }
+  catch (e) { setPicture(null); openCamera(); return alarm(e.message); }
+  finally { measuring = false; $("stage").classList.remove("scan"); setTimeout(() => URL.revokeObjectURL(own), 5000); }
+  $("tilt").open = !!shot.notes.length;                     // 角度に自信がないときは、直すところまで開いておく
+  if (Math.abs(shot.width / shot.height - 16 / 9) > .02) shot.notes.push("写真が 16:9 ではないので、Meet の映りと範囲が違うかもしれません。");
+  begun(); await go(to);
+  return true;
+}
+function begun() { adjusted = false; setDials(); best = 0; past = []; future = []; steady = snap(); }
+const ready = () => !!shot && (shot.ok || adjusted);
+const sign = v => (v > 0 ? "+" : "") + (+v).toFixed(1) + "°";
+function setDials() { for (const k of DIALS) $(k).value = shot[k]; dialText(); }
+function angles() { return Object.fromEntries(DIALS.map(k => [k, adjusted ? +$(k).value : shot[k]])); }
+function dialText() {
+  const a = angles();
+  for (const k of DIALS) {
+    const text = k === "hfov" ? a[k].toFixed(1) + "°" : sign(a[k]);
+    $(k).labels[0].nextElementSibling.value = text; $(k).setAttribute("aria-valuetext", text);
+  }
+}
+/* 角度の手直しは、動かし終えるたびに覚えて、元に戻せるようにする */
+let past = [], future = [], steady = null;
+const snap = () => ({ adjusted, ...angles() });
+const same = (a, b) => a.adjusted === b.adjusted && DIALS.every(k => a[k] === b[k]);
+function settle() { const now = snap(); if (!same(now, steady)) { past.push(steady); future = []; steady = now; } render(); }
+function travel(from, to) {
+  if (!from.length) return;
+  cancelAnimationFrame(glide); to.push(steady); steady = from.pop(); adjusted = steady.adjusted;
+  for (const k of DIALS) $(k).value = steady[k];
+  dialText(); drawRoom(); render();
+}
+$("undo").onclick = () => travel(past, future);
+$("redo").onclick = () => travel(future, past);
+let glide = 0;
+function turned() { cancelAnimationFrame(glide); adjusted = true; dialText(); drawRoom(); render(); }
+for (const k of DIALS) { $(k).oninput = () => { hintDone("fit"); turned(); }; $(k).onchange = settle; }
+/* 自動の角度まで滑らかに戻す(黄色い線が増えていくのが見える) */
+$("auto").onclick = () => {
+  const from = angles(), t0 = performance.now();
+  const step = now => {
+    const t = moves() ? Math.min(1, Math.max(0, now - t0) / 500) : 1, e = 1 - (1 - t) ** 3;
+    if (t === 1) { adjusted = false; setDials(); drawRoom(); return settle(); }
+    for (const k of DIALS) $(k).value = from[k] + (shot[k] - from[k]) * e;
+    dialText(); drawRoom(); glide = requestAnimationFrame(step);
+  };
+  cancelAnimationFrame(glide); step(t0);
+};
+/* 写真の上を引っぱると、線がカーソルについてくる(左右 = yaw、上下 = pitch) */
+let pull = null;
+$("lines").onpointerdown = e => { $("lines").setPointerCapture(e.pointerId); pull = { x: e.clientX, y: e.clientY, ...angles() }; };
+$("lines").onpointermove = e => {
+  if (!pull) return;
+  const perPx = pull.hfov / $("stage").clientWidth;
+  $("yaw").value = pull.yaw - (e.clientX - pull.x) * perPx;
+  $("pitch").value = pull.pitch + (e.clientY - pull.y) * perPx;
+  turned();
+};
+$("lines").onpointerup = $("lines").onpointercancel = () => { if (pull) { pull = null; hintDone("fit"); settle(); } };
+
+/* 黄色い線は写真の中の実際の線(本体が角度に合うものを選ぶ)。箱の線と面は送る足場と同じ計算。動かしている間は、最後の角度だけを追いかける */
+const SVG = (tag, attrs) => {
+  const n = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const k in attrs) n.setAttribute(k, attrs[k]);
+  return n;
+};
+/* 図形を、縮めた形(how の側に寄せる)から本来の形へ広げる。拡大縮小だと途中がぼやけるので、輪郭を動かす */
+const SHUT = { back: { x: .5, y: .5 }, left: { x: 1 }, right: { x: 0 }, ceil: { y: 1 }, floor: { y: 0 }, up: { y: 1 }, down: { y: 0 }, pop: { x: .5, y: .5 } };
+const poly = pts => `M${pts.join("L")}Z`;
+const open = (path, shut, full, opt) => move(path, [{ d: `path("${shut}")`, opacity: 0 }, { opacity: 1, offset: .06 }, { d: `path("${full}")`, opacity: 1 }], { duration: 520, ...opt });
+function unfold(path, pts, whole, how, opt) {
+  const to = [0, 1].map(k => { const v = whole.map(p => p[k]), lo = Math.min(...v); return lo + (Math.max(...v) - lo) * (k ? how.y : how.x); });
+  open(path, poly(pts.map(p => p.map((v, k) => isNaN(to[k]) ? v : to[k]))), poly(pts), opt);
+}
+/* 線を始点から終点へ引く */
+const trace = (path, p, q, opt) => open(path, `M${p}L${p}`, `M${p}L${q}`, opt);
+let drawing = false, stale = false, entering = "", blocks = [], best = 0;
+/* 家具の模型。delay があれば 1 つずつ組み上がる */
+const modelParts = (list, delay) => list.map((b, i) => {
+  const g = SVG("g", {}), whole = b.faces.flatMap(f => f[1]);
+  g.append(...b.faces.map(([side, pts]) => {
+    const f = SVG("path", { "data-side": side, d: poly(pts) });
+    if (delay) unfold(f, pts, whole, SHUT[b.grow], { duration: 650, easing: SPRING, delay: delay(i) });
+    return f;
+  }));
+  return g;
+});
+/* 空の部屋。組み立てるときは、奥の面から壁・天井・床が開き、縁の線が引かれる */
+function wallParts(room, at, built) {
+  const walls = Object.entries(room.faces).map(([k, pts]) => {
+    const p = pts.map(at), f = SVG("path", { "data-face": k, d: poly(p) });
+    if (built) unfold(f, p, p, SHUT[k], { delay: k === "back" ? 0 : 260 });
+    return f;
+  });
+  return [...walls, ...room.lines.map(l => l.map(at)).map(([p, q]) => {
+    const e = SVG("path", { class: "line", d: `M${p}L${q}` });
+    if (built) trace(e, p, q, { delay: 520 });
+    return e;
+  })];
+}
+const blockShapes = (room, at) => room.blocks.map(b => ({ grow: b.grow, faces: Object.entries(b.faces).map(([k, pts]) => [k, pts.map(at)]) }));
+async function drawRoom() {
+  if (drawing) { stale = true; return; }
+  drawing = true;
+  try {
+    do {
+      stale = false;
+      const a = angles(), w = shot.width, h = shot.height;
+      const room = await call("room", { photo: shot.photo, width: w, height: h, ...a, ...(place === "fit" && sizeOk() ? typed() : {}) });
+      // 写真が 16:9 でないときは、舞台の中で写真が占める範囲に合わせる
+      const r = (w / h) / (16 / 9), sx = Math.min(1, r), sy = Math.min(1, 1 / r);
+      const at = ([x, y]) => [(1 - sx) / 2 + x * sx, (1 - sy) / 2 + y * sy];
+      const path = lines => lines.map(([p, q]) => `M${at(p)}L${at(q)}`).join("");
+      const d = path(room.lines), first = entering;
+      entering = "";
+      const faces = () => Object.entries(room.faces).map(([k, pts]) => SVG("path", { "data-face": k, d: poly(pts.map(at)) }));
+      const size = ([p, q]) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+      const real = room.real.sort((a, b) => size(b) - size(a)).map(l => l.map(at));
+      const strokes = cls => real.map(([p, q], i) => {
+        const line = SVG("path", { class: cls, d: `M${p}L${q}` });
+        if (first === "fit") trace(line, p, q, { delay: 150 + Math.min(i * 45, 1300) });      // 長い線から順に引く
+        return line;
+      });
+      if (!$("tilt").open) {
+        const box = cls => room.lines.map(l => l.map(at)).map(([p, q]) => { const e = SVG("path", { class: cls, d: `M${p}L${q}` }); if (first) trace(e, p, q, { delay: 250 }); return e; });
+        $("lines").replaceChildren(...box("line under"), ...box("line"));
+      } else $("lines").replaceChildren(SVG("rect", { width: 1, height: 1, fill: "transparent" }),
+        // 傾きを直すときは写真の中の実際の線を黄色くし、箱は部屋の向きが分かるように点線で出す
+        SVG("path", { class: "line guide under", d }), SVG("path", { class: "line guide", d }), ...strokes("line under"), ...strokes("line"));
+      // 合い具合: いままででいちばん黄色い線が多かった角度を 100 とする
+      const total = real.reduce((s, l) => s + size(l), 0);
+      best = Math.max(best, total);
+      const rate = best ? Math.round(total / best * 100) : 0;
+      $("fitBar").firstElementChild.style.width = rate + "%"; $("fitBar").setAttribute("aria-valuenow", rate);
+      $("fitText").value = !best ? "なし" : rate >= 99 ? "最多" : rate + "%";
+      $("plan").replaceChildren(...wallParts(room, at, first === "make"));
+      blocks = blockShapes(room, at);
+      $("build").dataset.key = ""; render();
+      for (const s of $("moods").querySelectorAll("svg")) s.replaceChildren(...faces());
+    } while (stale);
+  } catch (e) { alarm(e.message); }
+  drawing = false;
+}
+
+/* ---- 大きさ: 入れた値の箱を写真に重ねる。実際の寸法なら、線が部屋の角に重なる。決めるまでは保存しない ---- */
+const SIZES = { camera: "レンズ", ceiling: "天井", depth: "奥の壁まで", wide: "左右の幅" };
+const sizeIn = {};
+for (const k in SIZES) {
+  const span = k === "depth" || k === "wide", row = document.createElement("div"), name = document.createElement("label"), [min, max] = CONFIG.limits[k];
+  const input = sizeIn[k] = Object.assign(document.createElement("input"), { id: "size-" + k, type: span ? "range" : "number", min, max, step: span ? 1 : "any", oninput: resized });
+  name.className = "name"; name.htmlFor = input.id; name.textContent = SIZES[k];
+  if (span) { row.className = "dial"; row.append(name, document.createElement("output"), input); }
+  else { const unit = document.createElement("span"); unit.append(input, "cm"); row.append(name, unit); }
+  $(span ? "spans" : "heights").append(row);
+}
+const typed = () => Object.fromEntries(Object.keys(SIZES).map(k => [k, sizeIn[k].value]));
+const sizeOk = () => Object.values(sizeIn).every(i => i.value && i.checkValidity()) && sizeIn.ceiling.value - sizeIn.camera.value >= 50;
+function resized() {
+  for (const k of ["depth", "wide"]) sizeIn[k].previousElementSibling.value = sizeIn[k].value + " cm";
+  const ok = sizeOk();
+  $("sizeBad").textContent = ok ? "" : CONFIG.sizeHelp; render();
+  if (ok) drawRoom();
+}
+function setSize(values) { for (const k in SIZES) sizeIn[k].value = values[k]; resized(); }
+$("tilt").ontoggle = () => { if (place === "fit") { drawRoom(); render(); } };
+
+/* 生成を待つ間、空の部屋に家具の模型が 1 つずつ積み上がる。1 枚できるたびに、次の部屋を組み始める */
+function buildModel() {
+  const key = `${state.batch} ${state.done}`;
+  if ($("build").dataset.key === key) return;
+  $("build").dataset.key = key;
+  const gone = since ? Date.now() - since : 0;              // 別の画面から戻ったときは、続きから見せる
+  $("build").replaceChildren(...modelParts(blocks, i => 700 + i * (state.demo ? 420 : 1500) - gone));
+}
+/* できあがり: 模型の切れ端が舞う */
+function celebrate() {
+  if (!moves()) return;
+  const r = $("stage").getBoundingClientRect(), colors = ["#fff", "#a9cbd9", "#6fa9c0", "#ffce3a", "#c9a77c"];
+  for (let i = 0; i < 54; i++) {
+    const s = document.createElement("i"), side = i % 2 ? 1 : -1, w = 8 + Math.random() * 14;
+    s.className = "scrap"; s.setAttribute("aria-hidden", "true");
+    s.style.cssText = `width: ${w}px; height: ${6 + Math.random() * 10}px; background: ${colors[i % 5]}; left: ${side > 0 ? r.left : r.right}px; top: ${r.bottom - 40}px`;
+    document.body.append(s);
+    const x = side * (60 + Math.random() * r.width * .55), up = -(r.height * (.35 + Math.random() * .6)), turn = side * (200 + Math.random() * 700);
+    s.animate([{ transform: "none", easing: "cubic-bezier(.15, .7, .4, 1)" },
+      { transform: `translate(${x * .7}px, ${up}px) rotate(${turn * .5}deg) rotateX(180deg)`, offset: .38, easing: "cubic-bezier(.5, 0, .8, .6)" },
+      { transform: `translate(${x}px, ${innerHeight - r.bottom + 80}px) rotate(${turn}deg) rotateX(720deg)` }],
+      { duration: 1900 + Math.random() * 1100, delay: Math.random() * 160, fill: "backwards" }).onfinish = () => s.remove();
+  }
+}
+
+/* ---- 舞台: 同じ枠の中で部屋だけを入れ替える ---- */
+let front = "imgA", picSeq = 0;
+async function setPicture(src, alt) {
+  const seq = ++picSeq, cur = $(front);
+  if (!src) { $("imgA").classList.remove("on"); $("imgB").classList.remove("on"); return; }
+  if (cur.classList.contains("on") && cur.getAttribute("src") === src) return;
+  const next = front === "imgA" ? "imgB" : "imgA";
+  $(next).src = src; $(next).alt = alt;
+  await $(next).decode().catch(() => {});
+  if (seq !== picSeq) return;
+  $("stage").insertBefore(cur, $(next));                    // 新しい絵を上に重ねて浮かび上がらせる
+  $(next).classList.add("on"); front = next;
+  setTimeout(() => { if (front === next) cur.classList.remove("on"); }, 480);
+}
+const current = () => state.items.find(i => i.name === chosen);
+async function go(to, focus = true) {
+  const from = place;
+  if (to === "pick" && !current()) chosen = state.items[0].name;
+  place = to; alarm("");
+  if (from !== to) entering = to;
+  if (to !== "shoot") { closeCamera(); blank(""); }
+  render();
+  if (focus && from !== to) document.querySelector(".panel section:not([hidden]) h1").focus({ preventScroll: true });
+  if (to === "fit") setSize(state.size);
+  else if (to === "make") { peeking = false; if (shot) drawRoom(); render(); }
+  if ((to === "fit" || to === "make") && shot) await setPicture(full(shot.photo), "撮った自分の部屋");
+  else if (to === "tune") { flat(); await setPicture(full(chosen), "つくった部屋"); }
+  else if (to === "pick") {
+    const item = current();
+    setVersus();
+    // 自分の部屋から始まり、境目が動いて、つくった部屋が現れる
+    if (look === "own" && from !== to && from !== "tune") move($("wipe"), [{ "--at": "100%" }, { "--at": $("border").value + "%" }], { duration: 1300, delay: 450, easing: "cubic-bezier(.6, 0, .2, 1)" });
+    await setPicture(full(item.name), "つくった部屋");
+  } else setPicture(null);
+}
+for (const b of document.querySelectorAll("[data-go]")) b.onclick = () => {
+  if (b.dataset.go === "make") return toMake();
+  go(b.dataset.go); if (b.dataset.go === "shoot") openCamera();
+};
+const toMake = () => ready() || state.busy ? go("make") : home();
+let peeking = false;
+$("peek").onclick = () => { peeking = !peeking; render(); };
+$("past").onclick = () => { showAll(); $("allBox").showModal(); };
+
+/* ---- 生成 ---- */
+const needKey = () => !state.demo && (!state.hasKey || /キー/.test(state.error));
+$("go").onclick = () => { if (needKey()) $("keyBox").showModal(); else make(); };
+$("keyBox").onclose = () => {
+  const ok = $("keyBox").returnValue === "ok";
+  $("keyBox").returnValue = "";
+  if (ok) make(); else $("key").value = "";
+};
+async function make(n = +picked("n")) {
+  if (asking) return;                                       // 二度押しで二重に課金しない
+  asking = true; alarm(""); render();
+  try {
+    state = await call("generate", {
+      photo: shot.photo, prompt: $("prompt").value, n,
+      angles: angles(), key: $("key").value,
+    });
+    since = Date.now(); finished = false; watch();
+  } catch (e) { alarm(e.message); }
+  $("key").value = ""; asking = false; render();
+  if (state.busy) $("workTitle").focus({ preventScroll: true });
+}
+$("stop").onclick = async () => { $("stop").disabled = true; await call("stop", {}).catch(e => alarm(e.message)); };
+function watch() { clearTimeout(poll); poll = setTimeout(refresh, 1000); }
+const fresh = () => state.items.filter(i => i.batch === state.batch);
+async function refresh() {
+  const before = state, had = new Set(before.items.map(i => i.name));
+  try { state = await call("state"); } catch (e) { return alarm(e.message); }
+  if (state.done !== before.done) since = Date.now();
+  if (before.busy && !state.busy) {
+    $("stop").disabled = false; finished = !document.hasFocus();
+    if (state.error) beep(220, 500); else { beep(880, 250); setTimeout(() => beep(1320, 450), 200); }
+    if (fresh().length) { chosen = fresh()[0].name; await go("pick"); }     // いちばん角度が合った 1 枚を見せる
+    if (state.error) {                                       // できなかった枚数だけ、続きをつくれる
+      const rest = state.total - state.done;
+      if (shot) alarm(state.error, `残りの ${rest} 枚をつくる`, () => { go("make"); if (needKey()) $("keyBox").showModal(); else make(rest); });
+      else alarm(state.error);
+    } else if (!finished) celebrate();
+  }
+  render();
+  if (before.busy) for (const b of document.querySelectorAll(".strip button")) {       // できたばかりの部屋が飛び出す
+    if (!had.has(b.dataset.name)) move(b, [{ transform: "scale(.3) rotate(-8deg)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 600, easing: SPRING });
+  }
+  if (state.busy) watch();
+}
+
+/* ---- 選ぶ ---- */
+$("border").oninput = () => { hintDone("pick"); $("wipe").style.setProperty("--at", $("border").value + "%"); };
+/* 見かた: 自分を重ねる(me) / 元の部屋と見比べる(own) / 部屋だけ(room) */
+let look = localStorage.look || "me";
+for (const b of document.querySelectorAll("[data-look]")) b.onclick = () => { alarm(""); look = b.dataset.look; if (!state.demo) localStorage.look = look; render(); };
+/* 境目の左に置くもの: 元の部屋か、同じ回にできた別の候補 */
+let versus = "";
+function setVersus() {
+  const item = current(), rest = state.items.filter(i => i.batch === item.batch && i.name !== chosen);
+  if (!rest.some(i => i.name === versus)) versus = "";
+  $("versus").replaceChildren(...(item.photo ? [new Option("元の部屋", "")] : []), ...rest.map(i => new Option(`${nth(i)}(${fit(i.match)})`, i.name)));
+  if (!item.photo && !versus && rest.length) versus = rest[0].name;
+  $("versus").value = versus;
+  const left = versus || item.photo;
+  if (left) $("ownHalf").src = full(left);
+  $("leftChip").textContent = versus ? nth(rest.find(i => i.name === versus)) : "元の部屋";
+}
+const nth = i => `${i.name.match(/_(\d)(t\d+)?\.png$/)?.[1] ?? "?"} 枚目${i.tuned ? "の直し" : ""}`;
+$("versus").onchange = () => { versus = $("versus").value; setVersus(); };
+
+/* ---- 消す・お気に入り・一覧 ---- */
+let removed = [], toastTimer = 0;
+function toast(text, run) {
+  clearTimeout(toastTimer); $("toastText").textContent = text; $("toastDo").hidden = !run; $("toastDo").onclick = run || null;
+  $("hint").hidden = $("toast").hidden = true; void $("toast").offsetWidth; $("toast").hidden = false;
+  // 一覧を開いている間も押せるように、いちばん手前の窓の中へ移す
+  (document.querySelector("dialog[open]") || document.body).append($("toast"));
+  toastTimer = setTimeout(() => { $("toast").hidden = true; }, 8000);
+}
+async function change(path, body) {
+  try { state = await call(path, body); return true; } catch (e) { $("allBox").close(); alarm(e.message); return false; }
+  finally { if ($("allBox").open) showAll(); }
+}
+async function drop(name) {
+  const at = state.items.findIndex(i => i.name === name);
+  if (at < 0 || !await change("trash", { name })) return;
+  removed.push(name); toast("背景を消しました", bringBack);
+  if (place === "tune") place = "pick";
+  if (chosen === name) chosen = (state.items[at] || state.items[at - 1])?.name || "";
+  if (place === "pick") { if (chosen) go("pick", false); else leavePick(); } else render();
+}
+async function bringBack() {
+  const name = removed.pop();
+  if (!name || !await change("restore", { name })) return;
+  $("toast").hidden = true;
+  if (place === "pick" || !$("allBox").open) { chosen = name; go("pick", false); } else render();
+}
+const leavePick = toMake;
+const star = i => change("favorite", { name: i.name, on: !i.fav }).then(ok => { if (ok) render(); });
+$("fav").onclick = () => star(current());
+$("drop").onclick = () => drop(chosen);
+/* 同じ写真・角度・文章で、もう一度つくる */
+$("again").onclick = async () => {
+  const item = current(), p = state.places.find(p => p.photo === item.photo);
+  if (p) { const bad = await openPlace(p); if (bad) return alarm(bad); }
+  else if (!await measure(full(item.photo), () => call("reopen", { photo: item.photo }), "make")) return;
+  else here = "";
+  adjusted = true; for (const k of DIALS) $(k).value = item[k];
+  dialText(); settle(); $("prompt").value = item.prompt || $("prompt").value; drawRoom();
+};
+/* ---- 場所: 写真・角度・大きさに名前をつけて覚え、切り替える ---- */
+let here = "";              // いま使っている場所の名前
+const placeOf = name => state.places.find(p => p.name === name);
+const naming = () => $("placeName").value.trim().replace(/\s+/g, " ");
+const freeName = () => ["自宅", "職場"].find(n => !placeOf(n)) || `場所 ${state.places.length + 1}`;
+/* 覚えた場所を開いて「つくる」へ。開けなければ理由を返す */
+async function openPlace(p) {
+  if (measuring || state.busy && shot) return "";
+  alarm("");
+  try { shot = await call("place/open", { name: p.name }); state = await call("state"); } catch (e) { return e.message; }
+  $("tilt").open = false; begun(); here = localStorage.place = p.name; await go("make");
+  return "";
+}
+/* 起動したとき・やめて戻るとき: 前に使った場所から。まだ無ければ撮るところから */
+async function home() {
+  const p = !state.demo && (placeOf(localStorage.place) || state.places[0]), bad = p && await openPlace(p);
+  if (bad === "") return;
+  if (state.busy) return go("make");
+  addPlace(); if (bad) alarm(bad);
+}
+function addPlace(name = freeName()) { $("placeName").value = name; go("shoot"); openCamera(); }
+$("reshoot").onclick = () => addPlace(here || undefined);
+$("refit").onclick = () => { $("placeName").value = here || freeName(); go("fit"); };
+$("leaveAdd").onclick = () => { if (state.places.length) home(); else go("pick"); };
+$("placeName").oninput = () => render();
+$("placeSave").onclick = async () => {
+  if (asking) return;
+  const name = naming(), old = placeOf(name);
+  asking = true; render();
+  try {
+    state = await call("size", typed());
+    if (!state.demo) { state = await call("place/save", { name, photo: shot.photo, ...angles(), ...typed() }); here = localStorage.place = name; }
+  } catch (e) { return alarm(e.message); }
+  finally { asking = false; render(); }
+  await go("make");
+  if (!state.demo) toast(old ? `「${name}」を上書きしました` : `「${name}」を保存しました`, old && (() => restorePlace(old)));
+};
+async function restorePlace(p) {
+  $("toast").hidden = true;
+  try { state = await call("place/save", p); } catch (e) { return alarm(e.message); }
+  const bad = await openPlace(p); if (bad) alarm(bad);
+}
+$("dropPlace").onclick = async () => {
+  const old = placeOf(here);
+  try { state = await call("place/drop", { name: here }); } catch (e) { return alarm(e.message); }
+  here = ""; shot = null; await home(); toast(`「${old.name}」を消しました`, () => restorePlace(old));
+};
+function showPlaces() {
+  const tab = (text, run, cls) => { const b = document.createElement("button"); b.textContent = text; b.className = cls || ""; b.disabled = state.busy; b.onclick = run; return b; };
+  const list = state.places.map(p => {
+    const b = tab(p.name, async () => { if (p.name !== here) { const bad = await openPlace(p); if (bad) alarm(bad); } });
+    b.dataset.name = p.name; b.setAttribute("aria-pressed", p.name === here); return b;
+  });
+  fill($("placeBar"), JSON.stringify([here, state.busy, state.places.map(p => p.name)]), [...list, tab("場所を追加", () => addPlace(), "new")]);
+}
+
+function showAll() {
+  const only = $("onlyFav").checked, list = state.items.filter(i => !only || i.fav);
+  $("allNone").hidden = !(only && !list.length);
+  $("all").replaceChildren(...list.map(i => {
+    const li = document.createElement("li"), b = document.createElement("button"), img = new Image(), row = document.createElement("div");
+    b.type = "button"; b.className = "pic"; img.src = thumb(i.name); img.alt = ""; img.loading = "lazy";
+    b.append(img, `${when(i.batch)} ${kind(i)}`); b.onclick = () => { chosen = i.name; $("allBox").close(); go("pick"); };
+    row.className = "links";
+    for (const [text, run] of [[i.fav ? "★ お気に入り" : "☆ お気に入り", () => star(i)], ["消す", () => drop(i.name)]]) {
+      const s = document.createElement("button"); s.type = "button"; s.className = "link"; s.textContent = text; s.onclick = run; row.append(s);
+    }
+    row.firstChild.setAttribute("aria-pressed", i.fav);
+    li.append(b, row); return li;
+  }));
+}
+$("onlyFav").onchange = showAll;
+
+/* ---- 仕上げ: 見えているものと同じ加工を canvas に描いて保存する(手元だけ・課金なし) ---- */
+const TUNES = ["bright", "warm", "blur"];
+/* 暗くするときは全体を落とし、明るくするときは暗いところほど持ち上げる(白い壁が飛ばない)。
+   ぼかした絵は、ぼかす前の絵の上に重ねる(縁が透けない。絵を拡大して隠すと、部屋の角度が変わってしまう) */
+function tuneFilter(scale) {
+  const v = +$("bright").value, b = 1 + Math.min(v, 0) / 100, w = $("warm").value / 200;
+  $("tintM").setAttribute("values", `${b * (1 + w)} 0 0 0 0 0 ${b} 0 0 0 0 0 ${b * (1 - w)} 0 0 0 0 0 1 0`);
+  for (const f of $("tintG").children) f.setAttribute("exponent", 1 / (1 + Math.max(v, 0) / 50));
+  $("tintB").setAttribute("stdDeviation", $("blur").value * scale);
+  return "url(#tint)";
+}
+function showTune() {
+  const img = $(front), off = TUNES.every(k => +$(k).value === 0);
+  for (const k of TUNES) {
+    const v = +$(k).value;
+    $(k).labels[0].nextElementSibling.value = k === "blur" ? (v ? v : "なし") : k === "warm" ? (v > 0 ? `暖 ${v}` : v < 0 ? `寒 ${-v}` : "0") : (v > 0 ? "+" : "") + v;
+  }
+  img.style.filter = place === "tune" && !off ? tuneFilter($("stage").clientWidth / (img.naturalWidth || 1920)) : "";
+  $("keep").disabled = $("flat").disabled = off;
+}
+function flat() { for (const k of TUNES) $(k).value = 0; showTune(); }
+for (const k of TUNES) $(k).oninput = showTune;
+$("finish").onclick = () => go("tune");
+$("flat").onclick = flat;
+$("leave").onclick = () => go("pick");
+$("keep").onclick = async () => {
+  const img = $(front), c = document.createElement("canvas"), g = c.getContext("2d");
+  c.width = img.naturalWidth; c.height = img.naturalHeight; $("keep").disabled = true;
+  g.filter = tuneFilter(1); g.drawImage(img, 0, 0);
+  try {
+    state = await call(`tuned?name=${chosen}&` + TUNES.map(k => `${k}=${$(k).value}`).join("&"), await new Promise(done => c.toBlob(done, "image/png")));
+    chosen = state.name; await go("pick"); toast("明るさを直した背景を保存しました");
+  } catch (e) { alarm(e.message); $("keep").disabled = false; }
+};
+/* 自分を重ねる: カメラの 1 コマごとに、人の形を本体(この PC の中)で求め、背景の上に置く。Meet での見え方に近い。
+   Meet がカメラを使えるように、ほかの窓へ移って少ししたら(away)カメラを放し、戻ったら開き直す */
+let me = null, away = !document.hasFocus();
+addEventListener("blur", () => setTimeout(() => { if (!document.hasFocus()) { away = true; render(); } }, 4000));
+addEventListener("focus", () => { away = false; render(); });
+function meStop() { me?.stream?.getTracks().forEach(t => t.stop()); me = null; $("me").hidden = true; }
+async function meStart() {
+  if (me) return;
+  const mine = me = {}, v = document.createElement("video"), out = $("me").getContext("2d");
+  const [frame, small, shape] = [0, 0, 0].map(() => document.createElement("canvas").getContext("2d", { willReadFrequently: true }));
+  const fitTo = (g, w, h) => { if (g.canvas.width !== w || g.canvas.height !== h) { g.canvas.width = w; g.canvas.height = h; } };
+  try {
+    const s = await getCamera({ width: { ideal: 1280 }, height: { ideal: 720 } });
+    if (me !== mine) return s.getTracks().forEach(t => t.stop());
+    mine.stream = s; v.muted = true; v.srcObject = s; await v.play();
+    s.getVideoTracks()[0].onended = () => { if (me === mine) { look = "room"; render(); alarm("カメラの映像が途切れました。"); } };
+    let last = null;
+    while (me === mine) {
+      if (document.hidden) { await new Promise(r => setTimeout(r, 300)); continue; }
+      const W = v.videoWidth, H = v.videoHeight, w = 640, h = Math.round(640 * H / W);
+      for (const [g, a, b] of [[frame, W, H], [small, w, h], [shape, w, h]]) fitTo(g, a, b);
+      frame.drawImage(v, 0, 0); small.drawImage(frame.canvas, 0, 0, w, h);
+      const res = await fetch("mask", { method: "POST", body: await new Promise(done => small.canvas.toBlob(done, "image/jpeg", .9)) });
+      if (!res.ok) throw new Error((await res.json()).error);
+      const a = new Uint8Array(await res.arrayBuffer()), px = shape.createImageData(w, h);
+      // 前のコマと少し混ぜて、輪郭のちらつきを抑える
+      for (let i = 0; i < a.length; i++) { if (last?.length === a.length) a[i] = a[i] * .7 + last[i] * .3; px.data[i * 4 + 3] = a[i]; }
+      last = a; shape.putImageData(px, 0, 0);
+      if (me !== mine) return;
+      fitTo(out, W, H);
+      out.globalCompositeOperation = "copy"; out.drawImage(shape.canvas, 0, 0, W, H);
+      out.globalCompositeOperation = "source-in"; out.drawImage(frame.canvas, 0, 0);
+      if ($("me").hidden) {
+        $("me").hidden = false;
+        move($("me"), [{ transform: "translateY(60%)" }, { transform: "none" }], { duration: 550, easing: SPRING });
+      }
+      mine.count = (mine.count || 0) + 1;
+      await new Promise(requestAnimationFrame);
+    }
+  } catch (e) {
+    if (me !== mine) return;
+    look = "room"; render();
+    alarm(e instanceof DOMException ? cameraError(e) : e.name === "TypeError" ? "Diorama の本体とつながりません。この画面を閉じて、開き直してください。" : e.message);
+  }
+}
+$("more").onclick = toMake;
+$("use").onclick = () => { $("copy").textContent = "フォルダの場所をコピー"; $("useBox").showModal(); };
+$("copy").onclick = async () => {
+  try { await navigator.clipboard.writeText((await call("meet", { name: chosen })).folder); $("copy").textContent = "コピーしました";
+    move($("copy"), [{ transform: "scale(.94)" }, { transform: "none" }], { duration: 450, easing: SPRING }); }
+  catch { $("copy").textContent = "コピーできませんでした"; }
+};
+$("reveal").onclick = () => call("reveal", { name: chosen }).catch(e => { $("useBox").close(); alarm(e.message); });
+
+/* ---- 表示の更新 ---- */
+const fit = m => m >= .95 ? "角度ぴったり" : m >= CONFIG.matchOk ? "角度ほぼ一致" : "角度にずれ";
+const kind = i => i.tuned ? "調整済み" : fit(i.match);
+const when = b => `${+b.slice(4, 6)}/${+b.slice(6, 8)} ${b.slice(9, 11)}:${b.slice(11, 13)}`;
+const ORDER = ["shoot", "fit", "make", "work", "pick", "tune"];
+let shown = "shoot";
+function render() {
+  const at = place === "make" && state.busy ? "work" : place, item = current(), busy = state.busy;
+  for (const s of document.querySelectorAll("[data-screen]")) s.hidden = s.dataset.screen !== at;
+  if (at !== shown) {                                       // 先へ進むと右から、戻ると左から
+    const way = ORDER.indexOf(at) > ORDER.indexOf(shown) ? 1 : -1;
+    shown = at;
+    [...document.querySelector(`[data-screen=${at}]`).children].forEach((n, i, all) =>
+      move(n, [{ transform: `translateX(${way * 40}px)`, opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 460, delay: 45 * (way > 0 ? i : all.length - 1 - i) }));
+  }
+  for (const s of document.querySelectorAll("[data-on]")) s.hidden = !s.dataset.on.split(" ").includes(at);
+  const closed = { shoot: busy, fit: !shot, pick: !state.items.length }, step = place === "tune" ? "pick" : place, adding = at === "shoot" || at === "fit";
+  $("daily").hidden = adding; $("adding").hidden = !adding;
+  for (const b of document.querySelectorAll("nav button")) {
+    b.setAttribute("aria-current", b.dataset.go === step ? "step" : "false");
+    b.disabled = measuring || !!closed[b.dataset.go];
+  }
+  $("leaveAdd").hidden = !adding || (state.demo || !state.places.length) && !state.items.length; $("leaveAdd").disabled = measuring;
+  if (at === "make" || at === "work") {
+    if (state.demo) $("placeBar").hidden = true; else showPlaces();
+    $("placeSay").textContent = here ? `「${here}」の角度と大きさでつくります。カメラを動かしたら、撮り直してください。` : "撮った部屋の角度と大きさでつくります。";
+    $("reshoot").hidden = state.demo; $("dropPlace").hidden = !here;
+    $("peek").textContent = peeking ? "空の部屋を見る" : "元の写真を見る"; $("peek").setAttribute("aria-pressed", peeking);
+  }
+  const twins = at === "pick" && state.items.some(i => i.batch === item.batch && i !== item), own = at === "pick" && look === "own" && !!(item.photo || twins);
+  if (look === "me" && (at === "pick" || at === "tune") && !away) meStart(); else meStop();
+  for (const b of document.querySelectorAll("[data-look]")) {
+    const k = b.dataset.look, mine = look === "own" && !own ? "room" : look;
+    b.setAttribute("aria-pressed", k === mine); if (k === "own") { b.hidden = at === "tune"; b.disabled = !(item?.photo || twins); }
+  }
+  $("lookSay").textContent = look === "me" ? "相手から見える向きで、いまのカメラの映りを重ねています。録画も送信もしません。" : own ? "境目を左右に動かすと、見比べられます。" : "";
+  $("versusRow").hidden = !own || !twins;
+  $("video").hidden = !(at === "shoot" && stream);
+  $("plan").toggleAttribute("hidden", at !== "work" && (at !== "make" || peeking));
+  $("build").toggleAttribute("hidden", at !== "work");
+  $("lines").toggleAttribute("hidden", at !== "fit"); $("lines").classList.toggle("still", !$("tilt").open);
+  $("wipe").hidden = !own;
+  const note = at === "fit" ? shot.notes.join(" ") : at === "shoot" && stream && dim && !timer ? "部屋が暗めです。明かりをつけると、線を見つけやすくなります。" : "";
+  $("notes").hidden = !note; if (note) $("notes").textContent = note;
+  const hint = !timer && !document.querySelector("dialog[open]") && !localStorage["hint_" + at] && (at !== "pick" || own) && (at !== "fit" || $("tilt").open) && HINTS[at];
+  $("hint").hidden = !hint; if (hint) $("hintText").textContent = hint;
+  $("demoOff").hidden = !state.demo; $("demoOff").disabled = busy || measuring;
+  $("resume").hidden = !state.last || !!shot || busy; $("resume").disabled = !!timer || measuring;
+  if (place !== "tune" && $(front).style.filter) showTune();
+
+  $("shoot").disabled = !stream || !$("empty").hidden || busy;
+  $("shoot").textContent = timer ? "撮影をやめる" : `${picked("timer")} 秒後に撮る`;
+  $("shootSay").textContent = timer ? "カメラに写らない場所へ移ってください。最後の 3 秒は音が鳴ります。"
+    : "カメラの向きは会議のときのままで、席を離れてください。天井と壁の境目が映っていると、うまく合います。";
+  $("camera").disabled = !!timer || !stream; $("choose").disabled = !!timer || measuring || busy;
+  for (const i of $("timer").querySelectorAll("input")) i.disabled = !!timer;
+
+  $("auto").disabled = !adjusted; $("undo").disabled = !past.length; $("redo").disabled = !future.length;
+  const name = naming();
+  $("naming").hidden = state.demo;
+  $("placeSave").disabled = asking || !ready() || !sizeOk() || !state.demo && !name;
+  $("placeSave").textContent = !ready() ? "先に傾きを合わせる" : state.demo ? "この大きさで進む" : placeOf(name) ? "この場所を上書きする" : "この場所を保存する";
+  const n = +picked("n");
+  $("go").textContent = state.demo ? `${n} 枚つくる(お試し)` : `${n} 枚つくる(約 $${(n * CONFIG.price).toFixed(2)})`;
+  $("monthSay").textContent = state.demo ? "お試し中は用意した絵が出て、料金はかかりません。" : state.month ? `今月は ${state.month} 枚(約 $${(state.month * CONFIG.price).toFixed(2)})つくりました。` : "";
+  $("go").disabled = asking;
+  $("keyOk").textContent = `このキーで ${n} 枚つくる`;
+  $("plan").dataset.mood = $("build").dataset.mood = picked("mood");
+
+  document.title = "Diorama | " + (busy ? `${Math.min(state.done + 1, state.total)}/${state.total} 枚目をつくっています`
+    : finished ? (state.error ? "つくれませんでした" : "できました") : "Meet の背景をつくる");
+  if (at === "work") {
+    buildModel();
+    $("workTitle").textContent = `${Math.min(state.done + 1, state.total)} 枚目をつくっています`;
+    const sec = Math.round((Date.now() - since) / 1000);
+    $("workSay").textContent = `全部で ${state.total} 枚です。` + (since ? `この 1 枚を始めて ${sec} 秒。1 枚に数十秒かかることがあります。` : "1 枚に数十秒かかることがあります。");
+    fill($("slots"), JSON.stringify([state.batch, state.total, fresh()]), [...fresh().map(cell), ...Array.from({ length: Math.max(0, state.total - fresh().length) }, (_, i) => waiting(!i))]);
+  }
+  if (at === "pick") {
+    $("pickSay").hidden = item.match >= CONFIG.matchOk;
+    $("fav").textContent = item.fav ? "★ お気に入り" : "☆ お気に入り"; $("fav").setAttribute("aria-pressed", item.fav);
+    $("again").hidden = !item.photo; $("again").disabled = busy;
+    $("more").textContent = busy ? "つくっている部屋へ" : "もっとつくる";
+    const mates = state.items.filter(i => i.batch === item.batch);
+    fill($("strip"), JSON.stringify([chosen, mates]), mates.map(cell));
+  }
+}
+/* 中身が同じなら作り直さない(毎秒の更新で、動きや絵がちらつかないように) */
+function fill(list, key, cells) {
+  if (list.dataset.key === key) return;
+  list.dataset.key = key;
+  const had = list.contains(document.activeElement) && document.activeElement.dataset.name;
+  const y = list.scrollTop, on = (list.replaceChildren(...cells), list.querySelector('[aria-current="true"]'));
+  list.scrollTop = on ? Math.min(on.offsetTop, Math.max(y, on.offsetTop + on.offsetHeight - list.clientHeight)) : y;      // 選んだものを一覧の中に見せる
+  if (had) list.querySelector(`[data-name="${had}"]`)?.focus({ preventScroll: true });
+}
+function cell(i) {
+  const li = document.createElement("li"), b = document.createElement("button"), img = new Image(), s = document.createElement("small");
+  img.src = thumb(i.name); img.alt = ""; img.decoding = "sync"; s.textContent = when(i.batch);
+  b.dataset.name = i.name; b.setAttribute("aria-current", place === "pick" && i.name === chosen);
+  b.onclick = () => { chosen = i.name; go("pick"); };
+  const text = document.createElement("span"); text.append((i.fav ? "★ " : "") + kind(i), s);
+  b.append(img, text); li.append(b); return li;
+}
+function waiting(now) {
+  const li = document.createElement("li"), d = document.createElement("div");
+  const box = document.createElement("div"); box.className = "cell"; d.className = now ? "wait now" : "wait";
+  box.append(d, now ? "つくっています" : "このあと"); li.append(box); return li;
+}
+
+/* ---- 設定 ---- */
+function showSetup(bad) {
+  $("where").textContent = state.outdir; $("setupBad").textContent = bad || "";
+  $("move").disabled = state.busy || state.demo; $("move").textContent = state.busy ? "つくり終わるまで変えられません" : state.demo ? "お試し中は変えられません" : "変える";
+  $("keySay").textContent = state.hasKey ? "登録してあります。新しいキーを入れると入れ替わります。" : "まだありません。つくるときに必要です。";
+  $("keySave").disabled = !$("newKey").value.trim(); $("keyDrop").disabled = !state.hasKey; $("keyDrop").textContent = "登録を消す";
+  $("motion").checked = moves(); $("sound").checked = localStorage.sound !== "off";
+}
+async function waste(clean) {
+  $("clean").disabled = true;
+  try {
+    const w = await call("waste", { clean, keep: shot?.photo });
+    $("wasteSay").textContent = w.count ? `もう使わない途中の画像と写真が ${w.count} 個(${w.mb} MB)あります。背景は消えません。` : "片付けるものはありません。";
+    $("clean").disabled = !w.count;
+  } catch (e) { $("setupBad").textContent = e.message; }
+}
+$("clean").onclick = () => waste(true);
+$("setup").onclick = () => { $("newKey").value = ""; showSetup(); waste(false); $("setupBox").showModal(); };
+for (const b of document.querySelectorAll(".keypage")) b.onclick = () => call("keypage", {}).catch(e => alarm(e.message));
+async function setting(path, body) {
+  let bad = "";
+  try { state = await call(path, body); } catch (e) { bad = e.message; }
+  showSetup(bad); render(); return !bad;
+}
+$("move").onclick = async () => {
+  const old = state.outdir;
+  $("move").disabled = true; $("move").textContent = "フォルダを選んでいます …";
+  if (!await setting("folder", { photo: shot?.photo }) || state.outdir === old) return;
+  chosen = "";
+  if (place === "pick" || place === "tune") { if (state.items.length) go("pick", false); else leavePick(); }
+  move($("where"), [{ transform: "translateX(-24px)", opacity: 0 }, { transform: "none", opacity: 1 }]);
+};
+$("open").onclick = () => setting("reveal", {});
+$("newKey").oninput = () => { $("keySave").disabled = !$("newKey").value.trim(); };
+$("newKey").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); $("keySave").click(); } };
+$("keySave").onclick = async () => { if (await setting("key", { key: $("newKey").value })) { state.error = ""; $("newKey").value = ""; showSetup(); } };
+$("keyDrop").onclick = () => {
+  if ($("keyDrop").textContent === "登録を消す") $("keyDrop").textContent = "もう一度押すと消えます"; else setting("key", {});
+};
+$("motion").onchange = () => { root.dataset.motion = localStorage.motion = $("motion").checked ? "on" : "off"; };
+$("sound").onchange = () => { localStorage.sound = $("sound").checked ? "on" : "off"; beep(880, 200); };
+
+/* ---- 案内とコツ: 絵は本物と同じ計算の部屋で描く ---- */
+const HINTS = { fit: "写真の上を引っぱると、線がついてきます", pick: "境目を左右に引っぱると、見比べられます" };
+function hintDone(name) { if (!localStorage["hint_" + name]) { localStorage["hint_" + name] = 1; render(); } }
+$("hintOff").onclick = () => hintDone(place);
+const PERSON = "M800 250c-92 0-150 66-150 160 0 70 34 130 80 160v54c-30 34-250 60-300 150-22 40-30 90-32 126h804c-2-36-10-86-32-126-50-90-270-116-300-150v-54c46-30 80-90 80-160 0-94-58-160-150-160z";
+const plain = p => p;
+const view = (hfov, pitch, yaw) => call("room", { photo: null, width: 1600, height: 900, hfov, pitch, yaw });
+const person = () => SVG("path", { d: PERSON, transform: "scale(.000625 .0011111)", style: "fill: #12303d; stroke: none" });
+
+const TOUR = [
+  ["いつもの席から、部屋を撮る", "Meet で使うカメラの位置のまま撮ります。自分は写らない場所へ離れます。写真はこの PC の外に出ません。"],
+  ["黄色い線を、部屋の角に合わせる", "合わせた場所は、名前をつけて覚えます。次からは撮らずに、すぐ背景をつくれます。"],
+  ["同じ角度の、別の部屋をつくる", "部屋の種類と光を選ぶと、線画と文章だけを生成サービスに送ってつくります。1 枚ごとに料金がかかります。"],
+  ["気に入った部屋を、Meet の背景に", "カメラと同じ角度なので、自分がその部屋に座っているように見えます。"],
+];
+let tourAt = 0, tourRoom = null, tourShot = 0;
+async function showTour(at) {
+  const seq = ++tourShot, svg = $("tourScene");
+  tourAt = at;
+  [$("tourTitle").textContent, $("tourSay").textContent] = TOUR[at];
+  $("dots").replaceChildren(...TOUR.map((_, i) => Object.assign(document.createElement("i"), { className: i === at ? "on" : "" })));
+  $("tourBack").textContent = at ? "戻る" : "飛ばす";
+  $("tourNext").textContent = at < TOUR.length - 1 ? "次へ" : localStorage.toured ? "閉じる" : "カメラを開いて始める";
+  move($("tourText"), [{ transform: "translateX(40px)", opacity: 0 }, { transform: "none", opacity: 1 }]);
+  tourRoom ??= await view(76, 12, 9).catch(() => null);
+  if (!tourRoom || seq !== tourShot) return;
+  const shapes = blockShapes(tourRoom, plain);
+  svg.dataset.mood = at < 2 ? "white" : "day";
+  svg.replaceChildren(...wallParts(tourRoom, plain, at === 0 || at === 2), ...modelParts(shapes, at === 2 ? i => 700 + i * 130 : null));
+  if (at === 0) {
+    const f = SVG("rect", { width: 1, height: 1, fill: "#fff", opacity: 0 }); svg.append(f);
+    move(f, [{ opacity: 0 }, { opacity: .95, offset: .1 }, { opacity: 0 }], { duration: 600, delay: 1300 });
+  }
+  if (at === 1) {                                            // 部屋の縁と、家具の正面の縁をなぞる
+    const front = shapes.flatMap(b => b.faces.filter(f => f[0] === "front").map(f => f[1])).flatMap(p => p.map((v, i) => [v, p[(i + 1) % p.length]]));
+    svg.append(...[...tourRoom.lines, ...front].map(([p, q], i) => {
+      const t = SVG("path", { class: "tape", style: "fill: none; stroke: var(--tape); stroke-width: 4", d: `M${p}L${q}` });
+      trace(t, p, q, { delay: 400 + i * 35 }); return t;
+    }));
+  }
+  if (at === 3) {
+    const g = SVG("g", {}); g.append(person()); svg.append(g);
+    move(g, [{ transform: "translateY(.7px)" }, { transform: "none" }], { duration: 800, easing: SPRING, delay: 350 });
+  }
+}
+const tour = () => { $("helpBox").close(); $("tourBox").showModal(); showTour(0); };
+$("tourAgain").onclick = tour;
+$("tourBack").onclick = () => { if (tourAt) showTour(tourAt - 1); else $("tourBox").close(); };
+$("tourNext").onclick = () => { if (tourAt < TOUR.length - 1) showTour(tourAt + 1); else $("tourBox").close("start"); };
+$("tourBox").onclose = () => {
+  const first = !localStorage.toured;
+  localStorage.toured = 1;
+  // 最後まで見たらカメラを開く。飛ばしたときは、開く前にひと呼吸おく
+  if (first) { if ($("tourBox").returnValue === "start") openCamera(); else beforeCamera(); }
+  render();
+};
+function beforeCamera() { blank("カメラで部屋を撮ります。写真はこの PC の外に出ません。", true); render(); }
+
+const TIPS = [
+  [true, "天井と壁の境目が写っている", 76, 12, 9], [false, "壁だけで、角が写っていない", 38, 0, 0],
+  [false, "自分が写り込んでいる", 76, 12, 9], [false, "部屋が暗い", 76, 12, 9],
+];
+$("tips").onclick = async () => {
+  $("tipsBox").showModal();
+  if ($("tipsList").children.length) return;
+  try {
+    $("tipsList").replaceChildren(...await Promise.all(TIPS.map(async ([ok, text, ...v], i) => {
+      const room = await view(...v), li = document.createElement("li"), box = document.createElement("div"), b = document.createElement("b");
+      const svg = SVG("svg", { viewBox: "0 0 1 1", preserveAspectRatio: "none", class: "model", "data-mood": "day", "aria-hidden": "true" });
+      svg.append(...wallParts(room, plain), ...(i === 1 ? [] : modelParts(blockShapes(room, plain))));
+      if (i === 2) svg.append(person());
+      if (i === 3) svg.append(SVG("rect", { width: 1, height: 1, fill: "#0b1d26", opacity: .78 }));
+      li.className = ok ? "yes" : "no"; box.className = "scene"; box.append(svg); b.textContent = ok ? "よい" : "避ける";
+      li.append(box, b, text); return li;
+    })));
+  } catch (e) { $("tipsBox").close(); alarm(e.message); }
+};
+
+$("help").onclick = () => $("helpBox").showModal();
+$("report").onclick = async () => {
+  const b = $("report");
+  try { await call("report", {}); b.textContent = "保存しました"; } catch (e) { $("helpBox").close(); alarm(e.message); }
+  setTimeout(() => { b.textContent = "困ったときの記録を保存"; }, 4000);
+};
+/* お試し: 見本の部屋で、料金なしに最後まで触れる */
+async function demo(on) {
+  $("helpBox").close();
+  if (measuring) return;
+  try {
+    closeCamera();
+    const r = await call("demo", { on });
+    state = r.state; shot = null; chosen = ""; versus = ""; removed = []; here = "";
+    look = on ? "own" : localStorage.look || "me";        // 見本の部屋に自分を重ねても、光も角度も合わない
+    $("toast").hidden = true;
+    if (on) await measure("", async () => r.shot);
+    else home();
+  } catch (e) { alarm(e.message); }
+}
+$("demoOn").onclick = () => demo(true);
+$("demoOff").onclick = () => demo(false);
+$("resume").onclick = () => measure(full(state.last), () => call("reopen", { photo: state.last }));
+
+/* キーボード。入力欄と、開いている窓の中では働かせない。お金がかかる「つくる」は割り当てない */
+addEventListener("keydown", e => {
+  if (e.isComposing || e.altKey || e.target.matches("input:not([type=range]), textarea, select")) return;
+  const key = e.key.toLowerCase();
+  if ((e.ctrlKey || e.metaKey) && (key === "z" || key === "y")) {
+    e.preventDefault();
+    if (place === "fit") return (key === "y" || e.shiftKey ? $("redo") : $("undo")).click();
+    return key === "z" && removed.length ? bringBack() : undefined;
+  }
+  if (e.ctrlKey || e.metaKey || document.querySelector("dialog[open]")) return;
+  const click = id => { e.preventDefault(); $(id).click(); };
+  if (key === "?") return click("help");
+  if (key === "g" && state.items.length && !measuring) return click("past");
+  if (key === " " && !e.target.matches("button, summary") && !e.repeat) {
+    const to = { shoot: "shoot", fit: "placeSave", pick: "use" }[place];
+    if (to) return click(to);
+  }
+  if (place !== "pick") return;
+  if (key === "f") return click("fav");
+  if (key === "delete") return click("drop");
+  const step = { arrowleft: -1, arrowright: 1 }[key], next = !e.target.matches("input") && state.items[state.items.indexOf(current()) + step];
+  if (next) {
+    const inStrip = $("strip").contains(e.target);
+    e.preventDefault(); chosen = next.name; go("pick");
+    if (inStrip) $("strip").querySelector(`[data-name="${chosen}"]`).focus();
+  }
+});
+/* 窓の大きさと位置を、次の起動のために覚える */
+let lastBox = "";
+setInterval(() => {
+  const b = { w: outerWidth, h: outerHeight, x: screenX, y: screenY }, s = JSON.stringify(b);
+  if (document.hidden || b.w < 400 || b.h < 300 || b.x < -8000 || s === lastBox) return;
+  if (lastBox) call("window", b).catch(() => {});
+  lastBox = s;
+}, 1500);
+
+/* ---- 操作 ---- */
+addEventListener("resize", () => render());
+$("camera").onchange = () => { localStorage.camera = $("camera").value; openCamera(); };
+$("retry").onclick = openCamera;
+$("choose").onclick = () => $("file").click();
+$("file").onchange = () => { const f = $("file").files[0]; $("file").value = ""; if (f) usePhoto(f); };
+$("timer").onchange = $("amount").onchange = render;
+$("edit").onclick = () => $("wordsBox").showModal();
+addEventListener("focus", () => { if (finished && !state.error) celebrate(); finished = false; render(); });
+addEventListener("keydown", e => { if (e.key === "Escape" && timer) { cancelShot(); render(); } });
+for (const d of document.querySelectorAll("dialog")) d.addEventListener("close", () => render());
+/* 残りの枚数がつくられなくなるので、生成中に閉じるときは確かめる */
+addEventListener("beforeunload", e => { if (state.busy) e.preventDefault(); });
+addEventListener("dragover", e => { e.preventDefault(); if (!state.busy) $("stage").classList.add("dropping"); });
+addEventListener("dragleave", e => { if (!e.relatedTarget) $("stage").classList.remove("dropping"); });
+addEventListener("drop", e => {
+  e.preventDefault(); $("stage").classList.remove("dropping");
+  const f = e.dataTransfer.files[0]; if (f) usePhoto(f);
+});
+
+$("kinds").replaceChildren(...CONFIG.kinds.map((k, i) => {
+  const l = document.createElement("label"), input = document.createElement("input");
+  Object.assign(input, { type: "radio", name: "kind", value: k.id, checked: !i });
+  input.onchange = () => { $("prompt").value = words(); render(); };
+  l.append(input, k.label); return l;
+}));
+/* 部屋の種類と光から、生成に使う文章を組み立てる */
+function words() {
+  const k = CONFIG.kinds.find(k => k.id === picked("kind"));
+  return CONFIG.moods.find(m => m.id === picked("mood")).prompt.replace(/\{(\w+)\}/g, (_, w) => k[w]);
+}
+$("moods").replaceChildren(...CONFIG.moods.map((m, i) => {
+  const l = document.createElement("label"), input = document.createElement("input");
+  Object.assign(input, { type: "radio", name: "mood", value: m.id, checked: !i });
+  input.onchange = () => { $("prompt").value = words(); render(); };
+  l.append(input, SVG("svg", { viewBox: "0 0 1 1", preserveAspectRatio: "none", "aria-hidden": "true", "data-mood": m.id }), m.label);
+  return l;
+}));
+$("prompt").value = words();
+/* 前に選んだタイマー・部屋・光・枚数・文章を覚えておく */
+for (const name of ["timer", "kind", "mood", "n"]) {
+  const old = document.querySelector(`input[name=${name}][value="${localStorage[name]}"]`);
+  if (old) old.checked = true;
+  for (const i of document.querySelectorAll(`input[name=${name}]`)) i.addEventListener("change", () => { localStorage[name] = i.value; localStorage.prompt = $("prompt").value; });
+}
+if (localStorage.prompt) $("prompt").value = localStorage.prompt;
+$("wordsBox").onclose = () => {
+  if (!$("prompt").value.trim()) $("prompt").value = words();   // 空なら元の文章に戻す
+  localStorage.prompt = $("prompt").value;
+};
+
+begin();
+async function begin() {
+  await refresh();
+  if (localStorage.toured || state.places.length) home();
+  else { $("placeName").value = freeName(); beforeCamera(); tour(); }                       // 初めてなら、カメラより先に案内を見せる
+}
+</script>
+</body>
+</html>

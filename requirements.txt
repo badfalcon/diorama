@@ -1,0 +1,8 @@
+# Diorama 依存（最小セット / GPU不要・CPUで軽量）
+# CLAUDE.md の Hard constraints 2 に従い、torch等の重いMLスタックは入れない。
+numpy
+Pillow
+requests
+# 角度自動推定（古典VP）用。contrib は使わない（制約2の許可依存 = opencv-python）。
+# 4.10 以降: gui/cutout.py の小さなモデル(gui/models/)を cv2.dnn で読むため。
+opencv-python>=4.10

@@ -1,0 +1,30 @@
+# Python 仮想環境
+.venv/
+venv/
+
+# Python キャッシュ
+__pycache__/
+*.py[cod]
+
+# 生成物・足場出力（lab/ の見本 room_1point.png / room_2point.png は追跡する）
+result.png
+*.meta.json
+room.png
+guide.png
+estimate_debug.png
+dbg_*.png
+demo_out/
+
+# 参照写真（個人の部屋/顔写真。プライバシー保護のためコミットしない）
+WIN_*.jpg
+*_reference.png
+
+# Phase 0 検証の出力ディレクトリ（生成画像＋コンタクトシート。使い捨て）
+phase0_*/
+
+# APIキー等（キーは環境変数のみ。念のため）
+.env
+
+# diorama.py の入力(自分のカメラの写真)と出力(背景の候補)
+camera.jpg
+backgrounds/

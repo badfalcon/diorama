@@ -1,0 +1,2 @@
+# ZIP で配っても Windows で動くように、改行を固定する
+*.bat text eol=crlf
