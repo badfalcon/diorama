@@ -167,6 +167,23 @@ def block_faces(view, cam_height, x0, x1, h0, h1, z0, z1):
     return _faces(box_edges(view, (x0, x1), (cam_height - h0, cam_height - h1), (z0, z1)), names)
 
 
+def draw_order(boxes, cam_height):
+    """直方体(block_faces と同じ 6 つの数)を、奥から手前へ描く順に並べた番号。
+    レンズより高い棚では、載っている物より棚が手前になる。"""
+    eye = (0.0, cam_height, 0.0)
+
+    def hides(a, b):
+        """a が b を隠しうるか。間に仕切りの面があり、レンズが b の側にあれば隠せない。"""
+        return not any((a[i] >= b[i + 1] - 1e-9 and e <= a[i]) or (a[i + 1] <= b[i] + 1e-9 and e >= a[i + 1])
+                       for i, e in zip((0, 2, 4), eye))
+    left, order = list(range(len(boxes))), []
+    while left:                                     # 残りのどれも隠さないもの = いちばん奥
+        back = next((i for i in left if not any(hides(boxes[i], boxes[j]) for j in left if j != i)), left[0])
+        left.remove(back)
+        order.append(back)
+    return order
+
+
 def _faces(edges, names):
     out = {}
     for name, (axis, side) in names.items():

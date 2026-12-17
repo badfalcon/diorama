@@ -93,5 +93,14 @@ class TestFaces(unittest.TestCase):
             self.assertGreater((n == 1).mean(), 0.98, (pitch, yaw))
 
 
+class TestDrawOrder(unittest.TestCase):
+    def test_shelf_covers_what_is_on_it_when_seen_from_below(self):
+        shelf, on_it = (-1.7, -0.75, 0.0, 2.25, 3.8, 4.2), (-1.62, -1.25, 2.25, 2.55, 3.85, 4.15)
+        self.assertEqual(room_lines.draw_order([shelf, on_it], 0.7), [1, 0])     # 見上げる: 棚が手前
+        self.assertEqual(room_lines.draw_order([shelf, on_it], 2.4), [0, 1])     # 見下ろす: 物が手前
+        desk = (-1.6, 1.2, 0.0, 0.72, 3.0, 3.6)
+        self.assertEqual(room_lines.draw_order([desk, shelf, on_it], 0.7), [2, 1, 0])   # 近い机がいちばん手前
+
+
 if __name__ == "__main__":
     unittest.main()

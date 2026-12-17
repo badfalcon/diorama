@@ -652,11 +652,11 @@ function unfold(path, pts, whole, how, opt) {
 const trace = (path, p, q, opt) => open(path, `M${p}L${p}`, `M${p}L${q}`, opt);
 let drawing = false, stale = false, entering = "", blocks = [], best = 0;
 /* 家具の模型。delay があれば 1 つずつ組み上がる */
-const modelParts = (list, delay) => list.map((b, i) => {
+const modelParts = (list, delay) => list.map(b => {
   const g = SVG("g", {}), whole = b.faces.flatMap(f => f[1]);
   g.append(...b.faces.map(([side, pts]) => {
     const f = SVG("path", { "data-side": side, d: poly(pts) });
-    if (delay) unfold(f, pts, whole, SHUT[b.grow], { duration: 650, easing: SPRING, delay: delay(i) });
+    if (delay) unfold(f, pts, whole, SHUT[b.grow], { duration: 650, easing: SPRING, delay: delay(b.step) });
     return f;
   }));
   return g;
@@ -674,7 +674,7 @@ function wallParts(room, at, built) {
     return e;
   })];
 }
-const blockShapes = (room, at) => room.blocks.map(b => ({ grow: b.grow, faces: Object.entries(b.faces).map(([k, pts]) => [k, pts.map(at)]) }));
+const blockShapes = (room, at) => room.blocks.map(b => ({ step: b.step, grow: b.grow, faces: Object.entries(b.faces).map(([k, pts]) => [k, pts.map(at)]) }));
 async function drawRoom() {
   if (drawing) { stale = true; return; }
   drawing = true;

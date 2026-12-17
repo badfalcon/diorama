@@ -326,6 +326,7 @@ class Studio:
         args = (width, height, hfov, pitch, yaw, size["wide"] / 100, size["ceiling"] / 100, size["depth"] / 100, camera)
         # 模型の家具は、部屋の大きさに合わせて伸び縮みさせる(左右・上下・奥行き)
         fit = [size[k] / USUAL[k] for k in ("wide", "wide", "ceiling", "ceiling", "depth", "depth")]
+        boxes = [[v * k for v, k in zip(b, fit)] for b, _ in BLOCKS]
         def unit(pts):
             return [[x / width, y / height] for x, y in pts]
         real = (estimate_angle.matching_lines(*self.seen[photo], hfov, pitch, yaw)
@@ -333,8 +334,9 @@ class Studio:
         return {"real": [unit((q[:2], q[2:])) for q in real],
                 "lines": [unit(s) for s in room_lines.room_segments(*args)],
                 "faces": {k: unit(v) for k, v in room_lines.room_faces(*args).items()},
-                "blocks": [{"grow": grow, "faces": {k: unit(v) for k, v in room_lines.block_faces(
-                    args[:5], camera, *(v * k for v, k in zip(b, fit))).items()}} for b, grow in BLOCKS]}
+                # 並びは描く順(奥から手前)、step は積み上がる順
+                "blocks": [{"step": i, "grow": BLOCKS[i][1], "faces": {k: unit(v) for k, v in room_lines.block_faces(
+                    args[:5], camera, *boxes[i]).items()}} for i in room_lines.draw_order(boxes, camera)]}
 
     def items(self):
         """これまでの候補。新しい回が先、同じ回の中では角度が合っている順。"""
