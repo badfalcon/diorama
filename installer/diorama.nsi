@@ -24,8 +24,10 @@ Function open_app
 FunctionEnd
 [% endblock modernui %]
 
+[# 雛形の super() は script=../app.py をそのまま "$INSTDIR\../app.py" にして壊れるので、自分で作る。 #]
 [% block install_shortcuts %]
-[[ super() ]]
+  SetOutPath "$INSTDIR"
+  CreateShortCut "$SMPROGRAMS\Diorama.lnk" "$INSTDIR\Python\pythonw.exe" '"$INSTDIR\app.py"' "$INSTDIR\diorama.ico"
   CreateShortCut "$DESKTOP\Diorama.lnk" "$INSTDIR\Python\pythonw.exe" '"$INSTDIR\app.py"' "$INSTDIR\diorama.ico"
 [% endblock install_shortcuts %]
 
