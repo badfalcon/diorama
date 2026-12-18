@@ -28,3 +28,8 @@ phase0_*/
 # diorama.py の入力(自分のカメラの写真)と出力(背景の候補)
 camera.jpg
 backgrounds/
+
+# インストーラーの作業場所(installer/build.py が作る)
+installer/build/
+installer/pynsist_pkgs/
+installer/tcl/

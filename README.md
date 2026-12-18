@@ -15,22 +15,25 @@
 
 必要なもの:
 
-- Windows
-- [Python](https://www.python.org/downloads/) 3.9 以上（動作の確認は 3.13）
+- Windows（64 ビット）
 - Chrome か Edge
 - カメラ
 - [Comfy の API キー](https://platform.comfy.org/profile/api-keys)と[クレジット](https://platform.comfy.org/settings/billing)（最低 $5 から）。料金なしのお試しだけなら要りません
 
 手順:
 
-1. このページの上にある緑の「Code」から「Download ZIP」を選び、ダウンロードします。
-2. ZIP を右クリックして「すべて展開」を選びます。展開したフォルダは、あとから動かさない場所に置きます。
-3. フォルダの中の `setup.bat` をダブルクリックします。デスクトップに「Diorama」のアイコンができたら完了です。
+1. [Releases](https://github.com/badfalcon/diorama/releases/latest) から `Diorama-setup.exe` をダウンロードします。
+2. ダブルクリックして、「次へ」で進めます。管理者の許可は要りません。
+3. デスクトップとスタートメニューに「Diorama」ができたら完了です。
 
-`setup.bat` を開くと、Windows の警告が出ることがあります。中身はメモ帳で確かめられます。フォルダを動かしたときは、`setup.bat` をもう一度開いてください。
+最初に開くと「Windows によって PC が保護されました」と出ることがあります。署名をしていないためです。「詳細情報」から「実行」を選んでください。
+
+Python などをあらかじめ入れる必要はありません。やめるときは、Windows の「設定 → アプリ」から Diorama をアンインストールします。作った背景は消えずに残ります。
 
 <details>
-<summary>コマンドで準備する</summary>
+<summary>ソースから準備する（Python 3.9 以上）</summary>
+
+緑の「Code」から「Download ZIP」を選び、展開したフォルダの `setup.bat` をダブルクリックします。コマンドで準備するときは次のとおりです。
 
 ```powershell
 python -m venv .venv
@@ -137,6 +140,7 @@ python diorama.py --prompt "modern living room, sofa, evening light, photographi
 ```powershell
 python -m unittest discover -s tests   # 外部との通信も課金もしない
 python app.py --no-window              # URL だけを表示する
+python installer/build.py              # インストーラーを作る（要 pip install pynsist と NSIS）
 ```
 
 | 場所 | 内容 |
@@ -147,6 +151,7 @@ python app.py --no-window              # URL だけを表示する
 | `gui/` | 画面の見た目と操作（`ui.html`）、起動画面と窓（`winui.py`）、人物の切り抜き（`cutout.py` と `models/`）、お試し用の絵（`sample/`） |
 | `lab/` | 最初の検証に使ったスクリプトと、部屋の奥行きを濃淡で表した見本 |
 | `docs/` | 設計の記録と、README の画像 |
+| `installer/` | インストーラーの設定（Pynsist）と、作るスクリプト（`build.py`） |
 | `tests/` | 自動テスト |
 
 設計の判断と実測の記録は [CLAUDE.md](CLAUDE.md) にあります。[docs](docs) にある仕様書と設計の記録は、作り始めたころのものです。

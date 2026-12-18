@@ -23,7 +23,8 @@ import time
 import webbrowser
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path[:0] = [os.path.join(HERE, "gui"), os.path.join(HERE, "core")]
+# HERE も足す: インストール版の Python(embeddable)は、スクリプトの場所を探さない
+sys.path[:0] = [HERE, os.path.join(HERE, "gui"), os.path.join(HERE, "core")]
 
 import winui
 from winui import bring_front, claim, recycle, tell
@@ -753,15 +754,7 @@ def open_window(url):
 
 def make_shortcut():
     """デスクトップに起動用のアイコンを作る(あれば作り直す)。"""
-    from PIL import Image, ImageDraw
-    os.makedirs(HOME, exist_ok=True)
-    icon = os.path.join(HOME, "diorama.ico")
-    im = Image.new("RGB", (256, 256), "#12303d")     # ui.html のアイコンと同じ図柄
-    d = ImageDraw.Draw(im)
-    for line in ([(4, 5), (11, 11), (11, 21), (4, 27)], [(28, 5), (21, 11), (21, 21), (28, 27)],
-                 [(11, 11), (21, 11), (21, 21), (11, 21), (11, 11)]):
-        d.line([(x * 8, y * 8) for x, y in line], fill="#ffce3a", width=18, joint="curve")
-    im.save(icon)
+    icon = os.path.join(HERE, "gui", "diorama.ico")     # ui.html のアイコンと同じ図柄。インストーラーも使う
     script = ("$ErrorActionPreference='Stop';"
               "$p=Join-Path ([Environment]::GetFolderPath('Desktop')) 'Diorama.lnk';"
               "$s=(New-Object -ComObject WScript.Shell).CreateShortcut($p);"

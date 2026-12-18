@@ -16,7 +16,12 @@ estimate_angle.py
 座標規約は room_lines.py / room_depth.py と一致: x=右, y=下, z=前方(視線)。
 """
 import math
+import os
+import sys
 import numpy as np
+
+# 隣の room_lines・generate を読めるように。インストール版の Python(embeddable)は、スクリプトの場所を探さない
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 # ターゲットは Windows。既定コンソール(cp932)で ✓/→ 等により
 # UnicodeEncodeError で落ちないよう標準出力を UTF-8 に統一。
