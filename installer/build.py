@@ -18,7 +18,8 @@ cfg.read(os.path.join(HERE, "installer.cfg"), encoding="utf-8")
 want = cfg["Python"]["version"]
 if platform.python_version() != want:
     sys.exit(f"Python {want} で動かしてください(tkinter を同じ版から写すため)。いまは {platform.python_version()} です。")
-skip = shutil.ignore_patterns("__pycache__", "test*", "idle_test", "*.lib", "*.sh", "nmake")
+skip = shutil.ignore_patterns("__pycache__", "test*", "idle_test", "*.lib", "*.sh", "nmake",
+                              "tzdata", "demos")     # 時刻帯の表と tk の見本は使わない
 
 # embeddable 版の Python には tkinter(起動画面・保存先の選択)が無いので、この Python から写す。
 # pynsist_pkgs/ は pkgs/ に、tcl/ は Python/tcl に入る(tkinter が sys.base_prefix/tcl を探す)
