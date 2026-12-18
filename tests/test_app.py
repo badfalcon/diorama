@@ -34,7 +34,10 @@ class TestApp(unittest.TestCase):
         conf = mock.patch.object(app, "SETTINGS", os.path.join(d.name, "conf", "settings.json"))
         conf.start()
         self.addCleanup(conf.stop)
-        self.studio = app.Studio(d.name)
+        home = mock.patch.object(app, "HOME", os.path.join(d.name, "ホーム"))     # 作業場所も利用者のものに触らない
+        home.start()
+        self.addCleanup(home.stop)
+        self.studio = app.Studio(os.path.join(d.name, "背景"))
         self.server = app.make_server(self.studio, (0,))
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.addCleanup(self.server.server_close)
@@ -74,7 +77,7 @@ class TestApp(unittest.TestCase):
         def fake_run(cmd, **kw):
             cmds.append(cmd)
             out = cmd[cmd.index("--out") + 1]
-            cv2.imwrite(out, np.zeros((108, 192, 3), np.uint8))
+            estimate_angle.write_image(out, np.zeros((108, 192, 3), np.uint8))   # 作業場所は日本語のパスのことがある
             with open(out + ".meta.json", "w", encoding="utf-8") as f:
                 json.dump({"reference": shot["photo"], "match": next(matches), "hfov": 75, "pitch": 15, "yaw": 0}, f)
             return types.SimpleNamespace(returncode=0, stdout="")
@@ -196,7 +199,9 @@ class TestApp(unittest.TestCase):
         self.assertEqual(app.read_settings()["outdir"], new)            # 次の起動でも同じ場所
         with mock.patch.object(app, "pick_folder", return_value=""):    # 選ぶのをやめた
             self.assertEqual(self.ask("folder", {})[1]["outdir"], new)
-        with mock.patch.object(app, "pick_folder", return_value=os.path.join(new, shot["photo"])):
+        not_folder = os.path.join(new, "file.txt")
+        open(not_folder, "w").close()
+        with mock.patch.object(app, "pick_folder", return_value=not_folder):
             self.assertIn("保存できません", self.ask("folder", {})[1]["error"])
 
     def made(self):
@@ -214,11 +219,14 @@ class TestApp(unittest.TestCase):
             self.wait_done()
         return shot, self.ask("state")[1]["items"][0]
 
-    def test_japanese_folder_holds_photos(self):
-        new = os.path.join(self.studio.outdir, "写真 置き場")
+    def test_only_backgrounds_go_to_the_save_folder(self):
+        """保存先(ピクチャなど)は OneDrive に上がることが多いので、部屋の写真と作業用のファイルを置かない。"""
+        new = os.path.join(self.studio.outdir, "背景 置き場")
         self.studio.move_to(new)
-        _, shot = self.ask("photo", photo())
-        self.assertTrue(os.path.isfile(os.path.join(new, shot["photo"])))
+        shot, item = self.made()
+        self.assertEqual(os.listdir(new), [item["name"]])
+        self.assertTrue(os.path.isfile(os.path.join(self.studio.work, shot["photo"])))
+        self.assertTrue(os.path.isfile(os.path.join(self.studio.work, item["name"] + ".meta.json")))
         _, again = self.ask("reopen", {"photo": shot["photo"]})          # 前の写真から続ける
         self.assertEqual(again["photo"], shot["photo"])
 
@@ -257,7 +265,7 @@ class TestApp(unittest.TestCase):
     def test_cleaning_never_touches_rooms_or_their_photo(self):
         shot, item = self.made()
         for n in (item["name"][:-4] + "_level.png", "20200101_000000_camera.jpg"):
-            open(os.path.join(self.studio.outdir, n), "wb").close()
+            open(os.path.join(self.studio.work, n), "wb").close()
         names = {os.path.basename(p) for p in self.studio.waste()}
         self.assertEqual(names, {item["name"][:-4] + "_level.png", "20200101_000000_camera.jpg"})
 

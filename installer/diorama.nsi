@@ -29,7 +29,6 @@ FunctionEnd
   CreateShortCut "$DESKTOP\Diorama.lnk" "$INSTDIR\Python\pythonw.exe" '"$INSTDIR\app.py"' "$INSTDIR\diorama.ico"
 [% endblock install_shortcuts %]
 
-[# 作った背景(backgrounds)は消さずに残す #]
 [% block uninstall_files %]
 [[ super() ]]
   RMDir /r "$INSTDIR\__pycache__"

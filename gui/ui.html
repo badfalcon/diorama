@@ -408,7 +408,7 @@ textarea { display: block; resize: vertical; line-height: 1.6; }
   <h1 id="setupTitle" tabindex="-1" autofocus>設定</h1>
   <div class="parts"><div class="part"><h2>背景の保存先</h2><p class="where" id="where"></p>
     <div class="row"><button type="button" class="btn" id="move"></button><button type="button" class="btn" id="open">フォルダを開く</button></div>
-    <p id="moveSay">変えると、次の写真と背景から新しい場所に保存します。これまでの背景は元の場所に残ります。</p></div>
+    <p id="moveSay">変えると、次につくる背景から新しい場所に保存します。部屋の写真はここには置きません。これまでの背景は元の場所に残ります。</p></div>
   <div class="part"><h2><label for="newKey">Comfy の API キー</label></h2><p id="keySay" aria-live="polite"></p>
     <input type="text" id="newKey" autocomplete="off" spellcheck="false" placeholder="新しいキー">
     <div class="row"><button type="button" class="btn" id="keySave">登録する</button><button type="button" class="btn" id="keyDrop">登録を消す</button></div>
@@ -1257,7 +1257,7 @@ async function setting(path, body) {
 $("move").onclick = async () => {
   const old = state.outdir;
   $("move").disabled = true; $("move").textContent = "フォルダを選んでいます …";
-  if (!await setting("folder", { photo: shot?.photo }) || state.outdir === old) return;
+  if (!await setting("folder", {}) || state.outdir === old) return;
   chosen = "";
   if (place === "pick" || place === "tune") { if (state.items.length) go("pick", false); else leavePick(); }
   move($("where"), [{ transform: "translateX(-24px)", opacity: 0 }, { transform: "none", opacity: 1 }]);

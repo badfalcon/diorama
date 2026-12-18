@@ -169,6 +169,17 @@ def pulled(view, size, corner):
     return {**size, **{k: round(min(max(v, SIZE[k][2]), SIZE[k][3])) for k, v in new.items()}}
 
 
+def pictures():
+    """ピクチャフォルダ(OneDrive などへ移していれば、その場所)。"""
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                            r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders") as k:
+            return os.path.expandvars(winreg.QueryValueEx(k, "My Pictures")[0])
+    except OSError:
+        return os.path.join(os.path.expanduser("~"), "Pictures")
+
+
 def places():
     """名前をつけて保存した場所(写真・角度・大きさ)。保存した順。"""
     return read_settings().get("places", [])
@@ -230,13 +241,18 @@ def decode(data):
 
 
 class Studio:
-    """撮った写真・角度・生成の進み具合を持つ。HTTP とは切り離してある。"""
+    """撮った写真・角度・生成の進み具合を持つ。HTTP とは切り離してある。
 
-    def __init__(self, outdir="backgrounds", demo=False):
+    保存先(outdir、既定はピクチャの Diorama)には完成した背景だけを置く。部屋の写真・記録(*.meta.json)・
+    変換前の絵などの作業用のファイルは work に置く(ピクチャは OneDrive などに上がることが多く、部屋の写真を出さないため)。"""
+
+    def __init__(self, outdir=None, demo=False, work=None):
         self.demo = demo         # お試し: 生成サービスを呼ばず、用意した絵を候補として出す
         self.log = ""            # 最後の生成の記録(困ったときに保存する)
-        self.outdir = os.path.abspath(outdir)
-        os.makedirs(outdir, exist_ok=True)
+        self.outdir = os.path.abspath(outdir or os.path.join(pictures(), "Diorama"))
+        self.work = os.path.abspath(work or os.path.join(HOME, "work"))
+        os.makedirs(self.outdir, exist_ok=True)
+        os.makedirs(self.work, exist_ok=True)
         self.lock = threading.Lock()
         self.worker = None
         self.cancel = False
@@ -246,20 +262,19 @@ class Studio:
     def path(self, name):
         if not NAME.fullmatch(name or ""):
             raise ValueError("ファイル名が正しくありません。")
-        p = os.path.join(self.outdir, name)
-        if not os.path.isfile(p):
-            raise ValueError("ファイルが見つかりません。")
-        return p
+        for folder in (self.outdir, self.work):
+            p = os.path.join(folder, name)
+            if os.path.isfile(p):
+                return p
+        raise ValueError("ファイルが見つかりません。")
 
-    def move_to(self, folder, photo=None):
-        """これからの保存先を変える。いま使っている写真だけは一緒に写す。"""
+    def move_to(self, folder):
+        """これからの保存先を変える。"""
         folder = os.path.abspath(folder)
         if self.job["busy"] or self.demo:
             raise ValueError("つくっている間とお試し中は、保存先を変えられません。")
         try:
             os.makedirs(folder, exist_ok=True)
-            if photo and folder != self.outdir:
-                shutil.copy2(self.path(photo), folder)
             with open(os.path.join(folder, ".diorama"), "w"):
                 pass                    # 書き込めることを確かめる
             os.remove(os.path.join(folder, ".diorama"))
@@ -272,7 +287,7 @@ class Studio:
         """写真を保存し、角度を推定して返す。"""
         img = decode(data)
         name = time.strftime("%Y%m%d_%H%M%S") + "_camera.jpg"
-        diorama.save_photo(img, os.path.join(self.outdir, name))
+        diorama.save_photo(img, os.path.join(self.work, name))
         return self.measure(name)        # 保存で圧縮した後の絵で測る(続きから開いたときと同じ値にする)
 
     def found(self, name):
@@ -323,8 +338,8 @@ class Studio:
         p = next((p for p in places() if p["name"] == name), None)
         if not p:
             raise ValueError("その場所は見つかりません。")
-        if not os.path.isfile(os.path.join(self.outdir, p["photo"])):
-            shutil.copy2(place_photo(p["photo"]), self.outdir)
+        if not os.path.isfile(os.path.join(self.work, p["photo"])):
+            shutil.copy2(place_photo(p["photo"]), self.work)
         _, w, h = self.found(p["photo"])
         write_settings(size=check_size(p))
         return {"photo": p["photo"], "width": w, "height": h, "ok": True, "notes": [], **{k: p[k] for k in ("hfov", "pitch", "yaw")}}
@@ -355,10 +370,11 @@ class Studio:
     def items(self):
         """これまでの候補。新しい回が先、同じ回の中では角度が合っている順。"""
         out = []
-        for meta in glob.glob(os.path.join(self.outdir, "*.png.meta.json")):
+        for meta in glob.glob(os.path.join(self.work, "*.png.meta.json")):
             name = os.path.basename(meta)[:-len(".meta.json")]
             try:
-                self.path(name)
+                if not os.path.isfile(os.path.join(self.outdir, name)):
+                    continue            # 別の保存先の背景か、つくっている途中
                 with open(meta, encoding="utf-8") as f:
                     m = json.load(f)
                 try:
@@ -379,39 +395,43 @@ class Studio:
                 "outdir": self.outdir, "demo": self.demo, "month": month_count(), "size": room_size(), "places": places(), "last": self.last_photo()}
 
     def last_photo(self):
-        return max((os.path.basename(p) for p in glob.glob(os.path.join(self.outdir, "*_camera.jpg"))), default=None)
+        return max((os.path.basename(p) for p in glob.glob(os.path.join(self.work, "*_camera.jpg"))), default=None)
 
     # ---- 片付け・お気に入り・仕上げ
     def _meta(self, name):
-        with open(self.path(name) + ".meta.json", encoding="utf-8") as f:
+        self.path(name)
+        with open(os.path.join(self.work, name + ".meta.json"), encoding="utf-8") as f:
             return json.load(f)
 
     def _save_meta(self, name, meta):
-        with open(os.path.join(self.outdir, name + ".meta.json"), "w", encoding="utf-8") as f:
+        with open(os.path.join(self.work, name + ".meta.json"), "w", encoding="utf-8") as f:
             json.dump(meta, f, ensure_ascii=False, indent=2)
 
     def favorite(self, name, on):
         self._save_meta(name, {**self._meta(name), "fav": bool(on)})
 
-    def _shift(self, name, src, dst):
-        for f in (name, name + ".meta.json", name[:-4] + "_level.png"):
-            if os.path.isfile(os.path.join(src, f)):
-                os.replace(os.path.join(src, f), os.path.join(dst, f))
+    def _files(self, name):
+        """1 枚の背景に付くファイル(置き場所, 名前)。"""
+        return [(self.outdir, name), (self.work, name + ".meta.json"), (self.work, name[:-4] + "_level.png")]
 
     @property
     def bin(self):
-        return os.path.join(self.outdir, ".trash")
+        return os.path.join(self.work, ".trash")
 
     def trash(self, name):
         """消す。すぐなら戻せるように脇へ置き、次の起動か終了のときに Windows のごみ箱へ移す。"""
         self.path(name)
         os.makedirs(self.bin, exist_ok=True)
-        self._shift(name, self.outdir, self.bin)
+        for folder, f in self._files(name):      # 保存先が別のドライブでも動かせるように shutil.move
+            if os.path.isfile(os.path.join(folder, f)):
+                shutil.move(os.path.join(folder, f), os.path.join(self.bin, f))
 
     def restore(self, name):
         if not NAME.fullmatch(name or "") or not os.path.isfile(os.path.join(self.bin, name)):
             raise ValueError("もう戻せません。Windows のごみ箱を確かめてください。")
-        self._shift(name, self.bin, self.outdir)
+        for folder, f in self._files(name):
+            if os.path.isfile(os.path.join(self.bin, f)):
+                shutil.move(os.path.join(self.bin, f), os.path.join(folder, f))
 
     def for_meet(self, name):
         """選んだ 1 枚だけが入ったフォルダを用意して、場所を返す。
@@ -433,8 +453,8 @@ class Studio:
     def waste(self, keep=None):
         """もう使わない作業用の画像: 変換前の絵と、どの背景からも参照されていない写真。"""
         used = {i["photo"] for i in self.items()} | {keep}
-        return [p for p in glob.glob(os.path.join(self.outdir, "*_level.png"))
-                + glob.glob(os.path.join(self.outdir, "*_camera.jpg")) if os.path.basename(p) not in used]
+        return [p for p in glob.glob(os.path.join(self.work, "*_level.png"))
+                + glob.glob(os.path.join(self.work, "*_camera.jpg")) if os.path.basename(p) not in used]
 
     def save_tuned(self, name, data, how):
         """明るさなどを整えた絵を、元の絵とは別の候補として保存する。"""
@@ -467,7 +487,7 @@ class Studio:
         for secret, shown in ((key, "(キー)"), (os.path.expanduser("~"), "~")):
             if secret:
                 text = text.replace(secret, shown).replace(secret.replace("\\", "\\\\"), shown)
-        path = os.path.join(self.outdir, "diorama-report.txt")
+        path = os.path.join(self.work, "diorama-report.txt")
         with open(path, "w", encoding="utf-8") as f:
             f.write(text)
         return path
@@ -508,10 +528,12 @@ class Studio:
             for i in range(1, n + 1):
                 if self.cancel:
                     break
-                out = os.path.join(self.outdir, f"{self.job['batch']}_{i}.png")
+                name = f"{self.job['batch']}_{i}.png"
+                out = os.path.join(self.work, name)      # 作業場所でつくり、できた背景だけを保存先へ移す
                 error = (self._pretend if self.demo else self._generate)(path, prompt, out, extra)
                 if error:
                     break
+                shutil.move(out, os.path.join(self.outdir, name))
                 self.job["done"] = i
         except Exception as e:
             error = str(e)
@@ -658,7 +680,8 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "reveal":
                 reveal(studio.outdir, studio.path(a["name"]) if a.get("name") else None)
             elif path == "report":
-                reveal(studio.outdir, studio.report())
+                report = studio.report()
+                reveal(os.path.dirname(report), report)
             elif path == "keypage":
                 webbrowser.open(KEY_URL)
             elif path == "favorite":
@@ -670,7 +693,7 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "folder":
                 folder = pick_folder(studio.outdir)
                 if folder:
-                    studio.move_to(folder, a.get("photo"))
+                    studio.move_to(folder)
             elif path == "place/save":
                 studio.save_place(*(a[k] for k in ("name", "photo", "hfov", "pitch", "yaw")), a)
             elif path == "place/drop":
@@ -713,7 +736,7 @@ class Server(ThreadingHTTPServer):
         if on:
             folder = os.path.join(HOME, "sample")
             shutil.rmtree(folder, ignore_errors=True)
-            self.studio = Studio(folder, demo=True)
+            self.studio = Studio(folder, demo=True, work=os.path.join(folder, "work"))
             with open(os.path.join(SAMPLE, "own.png"), "rb") as f:
                 shot = self.studio.add_photo(f.read())
         else:
@@ -781,7 +804,7 @@ def main():
     if not os.environ.get(generate.KEY_ENV):
         os.environ[generate.KEY_ENV] = load_key()
     try:
-        studio = Studio(read_settings().get("outdir") or "backgrounds")
+        studio = Studio(read_settings().get("outdir"))
     except OSError:                                 # 外付けなど、保存先が今は無い
         studio = Studio()
     studio.empty_trash()
