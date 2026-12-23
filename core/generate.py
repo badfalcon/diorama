@@ -95,30 +95,74 @@ def generate_structure(guide_path, prompt, *, negative=DEFAULT_NEG,
         # ネットワーク/タイムアウトは一時的とみなす
         raise StabilityError(f"通信エラー(プロキシ/ネットワーク?): {e}", retryable=True)
 
-    if resp.status_code == 200:
-        info = {"finish_reason": resp.headers.get("finish-reason"),
-                "result_seed": resp.headers.get("seed")}
-        return resp.content, info
-    elif resp.status_code in (401, 403):
-        raise StabilityError("認証エラー: APIキーが間違っている/失効しています"
-                             "(Comfy のキーが必要。Stability のキーは通りません)。",
-                             retryable=False, status=resp.status_code)
-    elif resp.status_code == 402:
-        raise StabilityError("クレジット不足: Comfy の残高を確認してください"
-                             "(https://platform.comfy.org/settings/billing)。",
-                             retryable=False, status=resp.status_code)
-    elif resp.status_code == 410:
-        raise StabilityError(f"この窓口は廃止されました(410): {_msg(resp)}\n"
-                             "  generate.py の API_URL を移行先に直す必要があります。",
-                             retryable=False, status=410)
-    elif resp.status_code == 429:
-        raise StabilityError("レート制限(429)。", retryable=True, status=429)
-    elif resp.status_code in (400, 413, 422):
-        raise StabilityError(f"リクエスト不正: {_msg(resp)}",
-                             retryable=False, status=resp.status_code)
-    else:
-        raise StabilityError(f"サーバエラー {resp.status_code}: {_msg(resp)}",
-                             retryable=True, status=resp.status_code)
+    if resp.status_code != 200:
+        raise _error(resp)
+    info = {"finish_reason": resp.headers.get("finish-reason"),
+            "result_seed": resp.headers.get("seed")}
+    return resp.content, info
+
+
+def _error(resp):
+    """200 以外の応答を、利用者向けの StabilityError にする(画像・文章で共用)。"""
+    if resp.status_code in (401, 403):
+        return StabilityError("認証エラー: APIキーが間違っている/失効しています"
+                              "(Comfy のキーが必要。Stability のキーは通りません)。",
+                              retryable=False, status=resp.status_code)
+    if resp.status_code == 402:
+        return StabilityError("クレジット不足: Comfy の残高を確認してください"
+                              "(https://platform.comfy.org/settings/billing)。",
+                              retryable=False, status=resp.status_code)
+    if resp.status_code == 410:
+        return StabilityError(f"この窓口は廃止されました(410): {_msg(resp)}\n"
+                              "  generate.py の窓口の URL を移行先に直す必要があります。",
+                              retryable=False, status=410)
+    if resp.status_code == 429:
+        return StabilityError("レート制限(429)。", retryable=True, status=429)
+    if resp.status_code in (400, 413, 422):
+        return StabilityError(f"リクエスト不正: {_msg(resp)}",
+                              retryable=False, status=resp.status_code)
+    return StabilityError(f"サーバエラー {resp.status_code}: {_msg(resp)}",
+                          retryable=True, status=resp.status_code)
+
+
+# 部屋の説明を文章の AI に書かせる。窓口は同じ Comfy のキーで通る OpenAI の中継(2026-12-18 実測)。
+TEXT_URL = "https://api.comfy.org/proxy/openai/v1/responses"
+TEXT_MODEL = "gpt-5"
+TEXT_RULES = (
+    "You write prompts for an image model that paints a photo of a room interior, "
+    "used as a video-call background. Rewrite the request into ONE line of English, "
+    "comma-separated phrases, at most 60 words: the kind of room, what is on the walls, "
+    "the floor, furniture, small objects, colors, lighting. The request may be Japanese. "
+    "Take lighting and time of day from the request; if it has none, keep the lighting of the "
+    "current prompt. A normal-size single room seen from eye level. No people, no text, no logos. "
+    "End with 'photographic, wide angle'. Reply with the prompt only.")
+
+
+def describe(request, current, *, key=None, timeout=60, max_retries=1):
+    """部屋の希望(日本語でよい)から、生成に使う英語の文章をつくる(課金・文章だけを送る)。"""
+    key = key or os.environ.get(KEY_ENV)
+    if not key:
+        raise StabilityError(KEY_HELP)
+    body = {"model": TEXT_MODEL, "instructions": TEXT_RULES, "reasoning": {"effort": "minimal"},
+            "input": f"Current prompt: {current}\nRequest: {request}"}
+    for attempt in range(max_retries + 1):
+        try:
+            resp = requests.post(TEXT_URL, headers={"X-API-KEY": key}, json=body, timeout=timeout)
+            if resp.status_code != 200:
+                raise _error(resp)
+            text = " ".join(c.get("text", "") for o in resp.json().get("output", [])
+                            if o.get("type") == "message" for c in o.get("content", [])
+                            if c.get("type") == "output_text").strip()
+            if not text:
+                raise StabilityError("文章の AI から答えが返りませんでした。もう一度押してください。")
+            return " ".join(text.split())
+        except requests.exceptions.RequestException as e:
+            err = StabilityError(f"通信エラー(プロキシ/ネットワーク?): {e}", retryable=True)
+        except StabilityError as e:
+            err = e
+        if not err.retryable or attempt == max_retries:
+            raise err
+        time.sleep(2)
 
 
 def generate_with_retry(guide, prompt, *, negative=DEFAULT_NEG, strength=0.7,

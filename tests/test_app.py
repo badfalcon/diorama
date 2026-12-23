@@ -292,6 +292,18 @@ class TestApp(unittest.TestCase):
             after = self.ask("demo", {"on": False})[1]["state"]
         self.assertEqual((after["items"], after["outdir"]), ([], self.studio.outdir))
 
+    def test_ai_words_send_only_text_and_need_a_key(self):
+        self.assertIn("キー", self.ask("words", {"request": "カフェ", "current": "room"})[1]["error"])
+        os.environ[generate.KEY_ENV] = "comfyui-test"
+        with mock.patch.object(app.generate, "describe", return_value="cafe interior") as describe:
+            self.assertEqual(self.ask("words", {"request": " 観葉植物の多い\nカフェ ", "current": "room"})[1],
+                             {"prompt": "cafe interior"})
+            describe.assert_called_once_with("観葉植物の多い カフェ", "room")
+            self.assertIn("ひとこと", self.ask("words", {"request": " ", "current": "room"})[1]["error"])
+            self.studio.demo = True
+            self.assertIn("お試し", self.ask("words", {"request": "カフェ", "current": "room"})[1]["error"])
+            describe.assert_called_once()
+
     def test_default_words_match_the_command_version(self):
         office, day = app.KINDS[0], app.MOODS[0]
         self.assertEqual(day["prompt"].format(**office), app.diorama.DEFAULT_PROMPT)

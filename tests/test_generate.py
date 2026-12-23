@@ -102,3 +102,44 @@ class TestRetry(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestDescribe(unittest.TestCase):
+    """部屋の希望を英語の文章にする。送るのは文章だけで、失敗の再試行は上限付き。"""
+    ANSWER = {"output": [{"type": "reasoning", "content": []},
+                         {"type": "message", "content": [{"type": "output_text", "text": " cafe,\n plants "}]}]}
+
+    def _describe(self, *resps, env={"COMFY_API_KEY": "comfyui-abc"}):
+        calls = []
+
+        def fake_post(url, headers=None, json=None, timeout=None):
+            calls.append((url, headers, json))
+            return resps[len(calls) - 1]
+
+        with mock.patch.object(generate.requests, "post", fake_post), \
+                mock.patch.object(generate.time, "sleep"), mock.patch.dict(os.environ, env, clear=True):
+            try:
+                return generate.describe("カフェ", "room"), calls
+            except generate.StabilityError as e:
+                return e, calls
+
+    def test_sends_text_with_comfy_key_and_reads_the_answer(self):
+        text, calls = self._describe(_Resp(200, self.ANSWER))
+        self.assertEqual(text, "cafe, plants")
+        url, headers, body = calls[0]
+        self.assertEqual((url, headers), (generate.TEXT_URL, {"X-API-KEY": "comfyui-abc"}))
+        self.assertTrue(all(isinstance(v, (str, dict)) for v in body.values()))
+        self.assertIn("カフェ", body["input"])
+
+    def test_retries_once_then_explains(self):
+        err, calls = self._describe(_Resp(429), _Resp(429), _Resp(200, self.ANSWER))
+        self.assertIsInstance(err, generate.StabilityError)
+        self.assertEqual(len(calls), 2)
+        err, calls = self._describe(_Resp(402))
+        self.assertIn("クレジット", str(err))
+        self.assertEqual(len(calls), 1)
+
+    def test_no_key_sends_nothing(self):
+        err, calls = self._describe(_Resp(200, self.ANSWER), env={})
+        self.assertIn("COMFY_API_KEY", str(err))
+        self.assertEqual(calls, [])

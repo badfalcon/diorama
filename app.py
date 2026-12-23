@@ -500,6 +500,22 @@ class Studio:
         except OSError:
             pass                        # 登録できない PC でも、この起動の間は使える
 
+    def describe(self, request, current):
+        """部屋の希望(日本語でよい)を、生成に使う英語の文章にする(課金。送るのは文章だけ)。"""
+        request, current = " ".join(str(request or "").split()), " ".join(str(current or "").split())
+        if not request:
+            raise ValueError("どんな部屋にしたいか、ひとこと書いてください。")
+        if len(request) > 500:
+            raise ValueError("500 文字までにしてください。")
+        if self.demo:
+            raise ValueError("お試し中は、AI に文章を頼めません。")
+        if not os.environ.get(generate.KEY_ENV):
+            raise ValueError("Comfy の API キーがまだありません。「設定」から入れてください。")
+        try:
+            return generate.describe(request, current[:500])
+        except generate.StabilityError as e:
+            raise ValueError(str(e)) from None
+
     def start(self, photo, prompt, n, angles, key=""):
         """候補を n 枚つくり始める(課金)。angles は画面で確かめた角度(生成側で測り直させない)。"""
         path, prompt = self.path(photo), " ".join((prompt or "").split())
@@ -657,6 +673,8 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("お試し中は、場所を使えません。")
             if path == "place/open":
                 return self._send(studio.open_place(a.get("name")))
+            if path == "words":
+                return self._send({"prompt": studio.describe(a.get("request"), a.get("current"))})
             if path == "meet":
                 return self._send({"folder": studio.for_meet(a.get("name"))})
             if path == "waste":
