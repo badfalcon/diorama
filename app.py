@@ -82,6 +82,10 @@ KINDS = [
     {"id": "simple", "label": "すっきり", "place": "small minimalist white room",
      "walls": "one framed picture on the wall", "things": "wooden floor, low sideboard, one plant"},
 ]
+# お試しで「オリジナル」の流れを見せるための見本(文章の AI は呼ばない)
+DEMO_WORDS = ("small cafe style room interior, wooden shelves with cups on the walls, wooden floor, small round table, "
+              "many green plants, soft daylight, photographic, wide angle",
+              "(お試しの見本)小さなカフェ風の部屋。壁にカップの並ぶ木の棚、木の床に丸いテーブル、あちこちに観葉植物。やわらかい昼の光。")
 ADJUST = "白い点線が床・壁・天井の境目と平行になり、黄色い線が増えるように動かしてください。"
 
 
@@ -382,7 +386,7 @@ class Studio:
                     photo = m["reference"]
                 except ValueError:
                     photo = None        # 元の写真が手元に無ければ、見比べだけできない
-                out.append({"name": name, "prompt": m.get("prompt", ""), "fav": bool(m.get("fav")),
+                out.append({"name": name, "prompt": m.get("prompt", ""), "idea": m.get("idea"), "fav": bool(m.get("fav")),
                             "tuned": "tuned" in m, "batch": name.rsplit("_", 1)[0], "photo": photo,
                             **{k: m[k] for k in ("match", "hfov", "pitch", "yaw")}})
             except (ValueError, KeyError, OSError):
@@ -500,15 +504,17 @@ class Studio:
         except OSError:
             pass                        # 登録できない PC でも、この起動の間は使える
 
-    def describe(self, request, current):
-        """部屋の希望(日本語でよい)を、生成に使う英語の文章にする(課金。送るのは文章だけ)。"""
+    def describe(self, request, current, key=""):
+        """部屋の希望(日本語でよい)を、生成に使う英語の文章と、確かめるための日本語にする(課金。送るのは文章だけ)。"""
         request, current = " ".join(str(request or "").split()), " ".join(str(current or "").split())
         if not request:
             raise ValueError("どんな部屋にしたいか、ひとこと書いてください。")
         if len(request) > 500:
             raise ValueError("500 文字までにしてください。")
         if self.demo:
-            raise ValueError("お試し中は、AI に文章を頼めません。")
+            return DEMO_WORDS
+        if key.strip():
+            self.use_key(key.strip())
         if not os.environ.get(generate.KEY_ENV):
             raise ValueError("Comfy の API キーがまだありません。「設定」から入れてください。")
         try:
@@ -516,13 +522,15 @@ class Studio:
         except generate.StabilityError as e:
             raise ValueError(str(e)) from None
 
-    def start(self, photo, prompt, n, angles, key=""):
-        """候補を n 枚つくり始める(課金)。angles は画面で確かめた角度(生成側で測り直させない)。"""
+    def start(self, photo, prompt, n, angles, key="", idea=None):
+        """候補を n 枚つくり始める(課金)。angles は画面で確かめた角度(生成側で測り直させない)。
+        idea は「オリジナル」の依頼文など。送らず、あとで見られるように背景の記録にだけ残す。"""
         path, prompt = self.path(photo), " ".join((prompt or "").split())
         if not prompt:
             raise ValueError("部屋の雰囲気を文章で入れてください。")
         if n not in (1, 2, 3):
             raise ValueError("枚数は 1〜3 です。")
+        idea = {k: str(idea.get(k) or "")[:500] for k in ("wish", "ja", "mood")} if idea else None
         extra = [f"--{k}={float(angles[k])}" for k in ("hfov", "pitch", "yaw")]
         extra += [f"--{SIZE[k][0]}={v / 100}" for k, v in room_size().items()]
         if key.strip():
@@ -535,10 +543,10 @@ class Studio:
             self.cancel = False
             self.job = {"busy": True, "done": 0, "total": n, "error": "",
                         "batch": time.strftime("%Y%m%d_%H%M%S")}
-            self.worker = threading.Thread(target=self._run, args=(path, prompt, n, extra))
+            self.worker = threading.Thread(target=self._run, args=(path, prompt, n, extra, idea))
             self.worker.start()
 
-    def _run(self, path, prompt, n, extra):
+    def _run(self, path, prompt, n, extra, idea):
         error = ""
         try:
             for i in range(1, n + 1):
@@ -549,6 +557,8 @@ class Studio:
                 error = (self._pretend if self.demo else self._generate)(path, prompt, out, extra)
                 if error:
                     break
+                if idea:
+                    self._save_meta(name, {**self._meta(name), "idea": idea})
                 shutil.move(out, os.path.join(self.outdir, name))
                 self.job["done"] = i
         except Exception as e:
@@ -674,7 +684,7 @@ class Handler(BaseHTTPRequestHandler):
             if path == "place/open":
                 return self._send(studio.open_place(a.get("name")))
             if path == "words":
-                return self._send({"prompt": studio.describe(a.get("request"), a.get("current"))})
+                return self._send(dict(zip(("prompt", "ja"), studio.describe(a.get("request"), a.get("current"), a.get("key") or ""))))
             if path == "meet":
                 return self._send({"folder": studio.for_meet(a.get("name"))})
             if path == "waste":
@@ -692,7 +702,7 @@ class Handler(BaseHTTPRequestHandler):
                 size = check_size(a) if "camera" in a else None      # 決める前の試し見
                 return self._send(studio.room(a.get("photo"), *(float(a[k]) for k in ("width", "height", "hfov", "pitch", "yaw")), size, a.get("corner")))
             if path == "generate":
-                studio.start(a.get("photo"), a.get("prompt"), a.get("n"), a.get("angles"), a.get("key") or "")
+                studio.start(a.get("photo"), a.get("prompt"), a.get("n"), a.get("angles"), a.get("key") or "", a.get("idea"))
             elif path == "stop":
                 studio.cancel = True
             elif path == "reveal":

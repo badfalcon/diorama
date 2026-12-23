@@ -107,7 +107,7 @@ if __name__ == "__main__":
 class TestDescribe(unittest.TestCase):
     """部屋の希望を英語の文章にする。送るのは文章だけで、失敗の再試行は上限付き。"""
     ANSWER = {"output": [{"type": "reasoning", "content": []},
-                         {"type": "message", "content": [{"type": "output_text", "text": " cafe,\n plants "}]}]}
+                         {"type": "message", "content": [{"type": "output_text", "text": " cafe,  plants \n\n 観葉植物の カフェ "}]}]}
 
     def _describe(self, *resps, env={"COMFY_API_KEY": "comfyui-abc"}):
         calls = []
@@ -125,7 +125,7 @@ class TestDescribe(unittest.TestCase):
 
     def test_sends_text_with_comfy_key_and_reads_the_answer(self):
         text, calls = self._describe(_Resp(200, self.ANSWER))
-        self.assertEqual(text, "cafe, plants")
+        self.assertEqual(text, ("cafe, plants", "観葉植物の カフェ"))
         url, headers, body = calls[0]
         self.assertEqual((url, headers), (generate.TEXT_URL, {"X-API-KEY": "comfyui-abc"}))
         self.assertTrue(all(isinstance(v, (str, dict)) for v in body.values()))

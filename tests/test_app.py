@@ -292,16 +292,29 @@ class TestApp(unittest.TestCase):
             after = self.ask("demo", {"on": False})[1]["state"]
         self.assertEqual((after["items"], after["outdir"]), ([], self.studio.outdir))
 
+    def test_request_in_japanese_stays_with_the_background(self):
+        _, shot = self.ask("photo", photo())
+        idea = {"wish": "観葉植物の多いカフェ", "ja": "緑の多い小さなカフェ。", "mood": "day"}
+        with mock.patch.object(app, "DEMO_WAIT", 0):
+            self.studio.demo = True
+            self.ask("generate", {"photo": shot["photo"], "angles": ANGLES, "prompt": "cafe", "n": 1, "idea": idea})
+            self.wait_done()
+        item = self.ask("state")[1]["items"][0]
+        self.assertEqual((item["idea"], item["prompt"]), (idea, "cafe"))
+        with open(self.studio.path(item["name"]), "rb") as f:            # 調整した 1 枚にも引き継ぐ
+            state = self.ask(f"tuned?name={item['name']}&bright=5&warm=0&blur=0", f.read())[1]
+        self.assertEqual([i["idea"] for i in state["items"]], [idea, idea])
+
     def test_ai_words_send_only_text_and_need_a_key(self):
         self.assertIn("キー", self.ask("words", {"request": "カフェ", "current": "room"})[1]["error"])
         os.environ[generate.KEY_ENV] = "comfyui-test"
-        with mock.patch.object(app.generate, "describe", return_value="cafe interior") as describe:
+        with mock.patch.object(app.generate, "describe", return_value=("cafe interior", "カフェ")) as describe:
             self.assertEqual(self.ask("words", {"request": " 観葉植物の多い\nカフェ ", "current": "room"})[1],
-                             {"prompt": "cafe interior"})
+                             {"prompt": "cafe interior", "ja": "カフェ"})
             describe.assert_called_once_with("観葉植物の多い カフェ", "room")
             self.assertIn("ひとこと", self.ask("words", {"request": " ", "current": "room"})[1]["error"])
             self.studio.demo = True
-            self.assertIn("お試し", self.ask("words", {"request": "カフェ", "current": "room"})[1]["error"])
+            self.assertIn("お試し", self.ask("words", {"request": "カフェ", "current": "room"})[1]["ja"])
             describe.assert_called_once()
 
     def test_default_words_match_the_command_version(self):

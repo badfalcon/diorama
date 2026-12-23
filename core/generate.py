@@ -134,12 +134,15 @@ TEXT_RULES = (
     "comma-separated phrases, at most 60 words: the kind of room, what is on the walls, "
     "the floor, furniture, small objects, colors, lighting. The request may be Japanese. "
     "Take lighting and time of day from the request; if it has none, keep the lighting of the "
-    "current prompt. A normal-size single room seen from eye level. No people, no text, no logos. "
-    "End with 'photographic, wide angle'. Reply with the prompt only.")
+    "current prompt, and take nothing else from the current prompt. A normal-size single room seen from eye level. No people, no text, no logos. "
+    "End with 'photographic, wide angle'. Reply with exactly two lines and nothing else. "
+    "Line 1: the English prompt. Line 2: the same room in plain Japanese, at most 90 characters, "
+    "so that the user can check it.")
 
 
 def describe(request, current, *, key=None, timeout=60, max_retries=1):
-    """部屋の希望(日本語でよい)から、生成に使う英語の文章をつくる(課金・文章だけを送る)。"""
+    """部屋の希望(日本語でよい)から、生成に使う英語の文章をつくる(課金・文章だけを送る)。
+    戻り値: (英語の文章, 利用者が確かめるための日本語。返らなければ空)"""
     key = key or os.environ.get(KEY_ENV)
     if not key:
         raise StabilityError(KEY_HELP)
@@ -150,12 +153,13 @@ def describe(request, current, *, key=None, timeout=60, max_retries=1):
             resp = requests.post(TEXT_URL, headers={"X-API-KEY": key}, json=body, timeout=timeout)
             if resp.status_code != 200:
                 raise _error(resp)
-            text = " ".join(c.get("text", "") for o in resp.json().get("output", [])
+            text = "\n".join(c.get("text", "") for o in resp.json().get("output", [])
                             if o.get("type") == "message" for c in o.get("content", [])
                             if c.get("type") == "output_text").strip()
             if not text:
                 raise StabilityError("文章の AI から答えが返りませんでした。もう一度押してください。")
-            return " ".join(text.split())
+            first, *rest = [" ".join(line.split()) for line in text.splitlines() if line.strip()]
+            return first, " ".join(rest)
         except requests.exceptions.RequestException as e:
             err = StabilityError(f"通信エラー(プロキシ/ネットワーク?): {e}", retryable=True)
         except StabilityError as e:
