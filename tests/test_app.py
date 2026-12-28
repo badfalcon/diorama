@@ -294,7 +294,7 @@ class TestApp(unittest.TestCase):
 
     def test_request_in_japanese_stays_with_the_background(self):
         _, shot = self.ask("photo", photo())
-        idea = {"wish": "観葉植物の多いカフェ", "ja": "緑の多い小さなカフェ。", "mood": "day"}
+        idea = {"wish": "観葉植物の多いカフェ", "ja": "緑の多い小さなカフェ。", "mood": "day", "by": "maker/model"}
         with mock.patch.object(app, "DEMO_WAIT", 0):
             self.studio.demo = True
             self.ask("generate", {"photo": shot["photo"], "angles": ANGLES, "prompt": "cafe", "n": 1, "idea": idea})
@@ -308,14 +308,23 @@ class TestApp(unittest.TestCase):
     def test_ai_words_send_only_text_and_need_a_key(self):
         self.assertIn("キー", self.ask("words", {"request": "カフェ", "current": "room"})[1]["error"])
         os.environ[generate.KEY_ENV] = "comfyui-test"
-        with mock.patch.object(app.generate, "describe", return_value=("cafe interior", "カフェ")) as describe:
-            self.assertEqual(self.ask("words", {"request": " 観葉植物の多い\nカフェ ", "current": "room"})[1],
-                             {"prompt": "cafe interior", "ja": "カフェ"})
-            describe.assert_called_once_with("観葉植物の多い カフェ", "room")
+        with mock.patch.object(app.generate, "describe", return_value=("cafe interior", "カフェ", "maker/model-6.1")) as describe:
+            model = "~anthropic/claude-opus-latest"
+            self.assertEqual(self.ask("words", {"request": " 観葉植物の多い\nカフェ ", "current": "room", "model": model})[1],
+                             {"prompt": "cafe interior", "ja": "カフェ", "by": "maker/model-6.1"})
+            describe.assert_called_once_with("観葉植物の多い カフェ", "room", model)
+            self.assertIn("AI", self.ask("words", {"request": "カフェ", "current": "room", "model": "x"})[1]["error"])
             self.assertIn("ひとこと", self.ask("words", {"request": " ", "current": "room"})[1]["error"])
             self.studio.demo = True
             self.assertIn("お試し", self.ask("words", {"request": "カフェ", "current": "room"})[1]["ja"])
             describe.assert_called_once()
+
+    def test_balance_is_not_asked_in_the_demo(self):
+        with mock.patch.object(app.generate, "balance", return_value=2.69) as balance:
+            self.assertEqual(self.ask("balance", {})[1], {"usd": 2.69})
+            self.studio.demo = True
+            self.assertEqual(self.ask("balance", {})[1], {"usd": None})
+            balance.assert_called_once()
 
     def test_default_words_match_the_command_version(self):
         office, day = app.KINDS[0], app.MOODS[0]

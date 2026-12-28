@@ -23,6 +23,8 @@ import time
 import webbrowser
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+VERSION = "1.5"                  # installer.cfg と同じにする(tests/test_installer.py が確かめる)
+VERSION_SHOWN = VERSION + ("(開発版)" if os.path.exists(os.path.join(HERE, ".git")) else "")
 # HERE も足す: インストール版の Python(embeddable)は、スクリプトの場所を探さない
 sys.path[:0] = [HERE, os.path.join(HERE, "gui"), os.path.join(HERE, "core")]
 
@@ -52,6 +54,7 @@ MAX_BODY = 40_000_000
 NAME = re.compile(r"[\w-]+\.(png|jpg)")     # 保存先フォルダの中のファイルだけを扱う
 
 KEY_URL = "https://platform.comfy.org/profile/api-keys"
+CREDIT_URL = "https://platform.comfy.org/settings/billing"
 SAMPLE = os.path.join(HERE, "gui", "sample")                   # お試し用の絵(この道具のために描いたもの)
 
 # 文章は「部屋の種類」と「光」の組み合わせで作る。部屋は線画の箱(幅 3.6m)に合う小さめのものだけ
@@ -483,7 +486,7 @@ class Studio:
         import cv2
         import numpy
         text = "\n".join([
-            "Diorama の記録(API キーと写真は含みません)", time.strftime("%Y-%m-%d %H:%M:%S"),
+            f"Diorama {VERSION_SHOWN} の記録(API キーと写真は含みません)", time.strftime("%Y-%m-%d %H:%M:%S"),
             f"Windows {platform.version()} / Python {platform.python_version()} / OpenCV {cv2.__version__} / numpy {numpy.__version__}",
             f"保存先: {self.outdir}", f"API キー: {'あり' if os.environ.get(generate.KEY_ENV) else 'なし'}",
             f"背景: {len(self.items())} 枚 / 今月つくった枚数: {month_count()}", f"状態: {self.job}", "", "最後の生成の記録:", self.log or "(なし)"])
@@ -504,7 +507,7 @@ class Studio:
         except OSError:
             pass                        # 登録できない PC でも、この起動の間は使える
 
-    def describe(self, request, current, key=""):
+    def describe(self, request, current, key="", model=""):
         """部屋の希望(日本語でよい)を、生成に使う英語の文章と、確かめるための日本語にする(課金。送るのは文章だけ)。"""
         request, current = " ".join(str(request or "").split()), " ".join(str(current or "").split())
         if not request:
@@ -512,13 +515,15 @@ class Studio:
         if len(request) > 500:
             raise ValueError("500 文字までにしてください。")
         if self.demo:
-            return DEMO_WORDS
+            return (*DEMO_WORDS, "")
         if key.strip():
             self.use_key(key.strip())
         if not os.environ.get(generate.KEY_ENV):
             raise ValueError("Comfy の API キーがまだありません。「設定」から入れてください。")
+        if not any(model in models for models in generate.TEXT_MODELS.values()):
+            raise ValueError("考える AI を選び直してください。")
         try:
-            return generate.describe(request, current[:500])
+            return generate.describe(request, current[:500], model)
         except generate.StabilityError as e:
             raise ValueError(str(e)) from None
 
@@ -530,7 +535,7 @@ class Studio:
             raise ValueError("部屋の雰囲気を文章で入れてください。")
         if n not in (1, 2, 3):
             raise ValueError("枚数は 1〜3 です。")
-        idea = {k: str(idea.get(k) or "")[:500] for k in ("wish", "ja", "mood")} if idea else None
+        idea = {k: str(idea.get(k) or "")[:500] for k in ("wish", "ja", "mood", "by")} if idea else None
         extra = [f"--{k}={float(angles[k])}" for k in ("hfov", "pitch", "yaw")]
         extra += [f"--{SIZE[k][0]}={v / 100}" for k, v in room_size().items()]
         if key.strip():
@@ -633,7 +638,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "":
             with open(os.path.join(HERE, "gui", "ui.html"), encoding="utf-8") as f:
                 page = f.read()
-            config = json.dumps({"moods": MOODS, "kinds": KINDS, "price": USD_PER_IMAGE, "matchOk": estimate_angle.MATCH_OK,
+            config = json.dumps({"version": VERSION_SHOWN, "moods": MOODS, "kinds": KINDS, "price": USD_PER_IMAGE, "matchOk": estimate_angle.MATCH_OK,
+                                 "brains": generate.TEXT_MODELS,
                                  "limits": {k: v[2:] for k, v in SIZE.items()}},
                                 ensure_ascii=False).replace("<", "\\u003c")
             return self._send(page.replace("/*CONFIG*/null", config).encode(), "text/html; charset=utf-8")
@@ -684,7 +690,9 @@ class Handler(BaseHTTPRequestHandler):
             if path == "place/open":
                 return self._send(studio.open_place(a.get("name")))
             if path == "words":
-                return self._send(dict(zip(("prompt", "ja"), studio.describe(a.get("request"), a.get("current"), a.get("key") or ""))))
+                return self._send(dict(zip(("prompt", "ja", "by"), studio.describe(a.get("request"), a.get("current"), a.get("key") or "", a.get("model")))))
+            if path == "balance":           # 取れないときとお試しは null。画面は残高を出さないだけ
+                return self._send({"usd": None if studio.demo else generate.balance()})
             if path == "meet":
                 return self._send({"folder": studio.for_meet(a.get("name"))})
             if path == "waste":
@@ -712,6 +720,8 @@ class Handler(BaseHTTPRequestHandler):
                 reveal(os.path.dirname(report), report)
             elif path == "keypage":
                 webbrowser.open(KEY_URL)
+            elif path == "creditpage":
+                webbrowser.open(CREDIT_URL)
             elif path == "favorite":
                 studio.favorite(a.get("name"), a.get("on"))
             elif path == "trash":

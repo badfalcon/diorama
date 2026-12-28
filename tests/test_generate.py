@@ -106,8 +106,7 @@ if __name__ == "__main__":
 
 class TestDescribe(unittest.TestCase):
     """部屋の希望を英語の文章にする。送るのは文章だけで、失敗の再試行は上限付き。"""
-    ANSWER = {"output": [{"type": "reasoning", "content": []},
-                         {"type": "message", "content": [{"type": "output_text", "text": " cafe,  plants \n\n 観葉植物の カフェ "}]}]}
+    ANSWER = {"model": "maker/model-6.1", "choices": [{"message": {"content": " cafe,  plants \n\n 観葉植物の カフェ "}}]}
 
     def _describe(self, *resps, env={"COMFY_API_KEY": "comfyui-abc"}):
         calls = []
@@ -119,17 +118,20 @@ class TestDescribe(unittest.TestCase):
         with mock.patch.object(generate.requests, "post", fake_post), \
                 mock.patch.object(generate.time, "sleep"), mock.patch.dict(os.environ, env, clear=True):
             try:
-                return generate.describe("カフェ", "room"), calls
+                return generate.describe("カフェ", "room", "~maker/model-latest"), calls
             except generate.StabilityError as e:
                 return e, calls
 
     def test_sends_text_with_comfy_key_and_reads_the_answer(self):
         text, calls = self._describe(_Resp(200, self.ANSWER))
-        self.assertEqual(text, ("cafe, plants", "観葉植物の カフェ"))
+        self.assertEqual(text, ("cafe, plants", "観葉植物の カフェ", "maker/model-6.1"))        # 実際に答えた版も返す
         url, headers, body = calls[0]
         self.assertEqual((url, headers), (generate.TEXT_URL, {"X-API-KEY": "comfyui-abc"}))
-        self.assertTrue(all(isinstance(v, (str, dict)) for v in body.values()))
-        self.assertIn("カフェ", body["input"])
+        self.assertEqual((set(body), body["model"]), ({"model", "messages", "reasoning"}, "~maker/model-latest"))
+        self.assertTrue(all(isinstance(m["content"], str) for m in body["messages"]))      # 画像は入らない
+        self.assertIn("カフェ", body["messages"][1]["content"])
+        for empty in ({}, {"choices": []}, {"choices": [{"message": {"content": None}}]}):
+            self.assertIn("もう一度", str(self._describe(_Resp(200, empty))[0]))
 
     def test_retries_once_then_explains(self):
         err, calls = self._describe(_Resp(429), _Resp(429), _Resp(200, self.ANSWER))
@@ -138,6 +140,21 @@ class TestDescribe(unittest.TestCase):
         err, calls = self._describe(_Resp(402))
         self.assertIn("クレジット", str(err))
         self.assertEqual(len(calls), 1)
+        err, calls = self._describe(_Resp(404))                          # 終わったモデルは、別のものを案内する
+        self.assertIn("別の AI", str(err))
+        self.assertEqual(len(calls), 1)
+
+    def test_balance_sends_only_the_key_and_never_raises(self):
+        good = {"amount_cents": 269.4, "currency": "usd"}
+        for resp, want in ((_Resp(200, good), 2.694), (_Resp(200, {**good, "currency": "eur"}), None), (_Resp(401), None),
+                           (_Resp(200, {"message": "gone"}), None), (_Resp(200, [1]), None), (generate.requests.exceptions.Timeout(), None)):
+            with mock.patch.object(generate.requests, "get", side_effect=[resp]) as get, \
+                    mock.patch.dict(os.environ, {"COMFY_API_KEY": "comfyui-abc"}, clear=True):
+                self.assertEqual(generate.balance(), want)
+            get.assert_called_once_with(generate.BALANCE_URL, headers={"X-API-KEY": "comfyui-abc"}, timeout=10)
+        with mock.patch.object(generate.requests, "get") as get, mock.patch.dict(os.environ, {}, clear=True):
+            self.assertIsNone(generate.balance())
+            get.assert_not_called()
 
     def test_no_key_sends_nothing(self):
         err, calls = self._describe(_Resp(200, self.ANSWER), env={})

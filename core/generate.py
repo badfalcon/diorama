@@ -125,41 +125,56 @@ def _error(resp):
                           retryable=True, status=resp.status_code)
 
 
-# 部屋の説明を文章の AI に書かせる。窓口は同じ Comfy のキーで通る OpenAI の中継(2026-12-18 実測)。
-TEXT_URL = "https://api.comfy.org/proxy/openai/v1/responses"
-TEXT_MODEL = "gpt-5"
+# 部屋の説明を文章の AI に書かせる。窓口は同じ Comfy のキーで通る OpenRouter の中継(各社の AI を同じ形で呼べる)。
+# {会社: {モデル: 画面の名前}}。いちばん初めが既定。「~…-latest」は OpenRouter が用意した、その系統でいつもいちばん新しい版を
+# 指す名前(中継は名前をそのまま渡す)。版の番号で並べると、新しい版が出るたびに古くなり、終わった版は動かなくなる。
+# 「安い」などは会社の中での比較(2026-12-25 の OpenRouter の一覧)。同じ日に、どれも本物のキーで答えが返ることを確認
+TEXT_URL = "https://api.comfy.org/proxy/openrouter/api/v1/chat/completions"
+TEXT_MODELS = {
+    "GPT": {"~openai/gpt-terra-latest": "GPT Terra(ふつう)", "~openai/gpt-luna-latest": "GPT Luna(安い)",
+            "~openai/gpt-sol-latest": "GPT Sol(高め)", "~openai/gpt-astra-latest": "GPT Astra(いちばん高い)"},
+    "Claude": {"~anthropic/claude-sonnet-latest": "Claude Sonnet(ふつう)", "~anthropic/claude-haiku-latest": "Claude Haiku(安い)",
+               "~anthropic/claude-opus-latest": "Claude Opus(高め)", "~anthropic/claude-fable-latest": "Claude Fable(いちばん高い)"},
+    "Gemini": {"~google/gemini-neon-latest": "Gemini Neon(ふつう)", "~google/gemini-helium-latest": "Gemini Helium(安い)",
+               "~google/gemini-carbon-latest": "Gemini Carbon(高め)"},
+}
 TEXT_RULES = (
     "You write prompts for an image model that paints a photo of a room interior, "
     "used as a video-call background. Rewrite the request into ONE line of English, "
     "comma-separated phrases, at most 60 words: the kind of room, what is on the walls, "
     "the floor, furniture, small objects, colors, lighting. The request may be Japanese. "
     "Take lighting and time of day from the request; if it has none, keep the lighting of the "
-    "current prompt, and take nothing else from the current prompt. A normal-size single room seen from eye level. No people, no text, no logos. "
+    "current prompt, and take nothing else from the current prompt. A normal-size single room seen from eye level. The room is empty of people and has nothing with writing on it, "
+    "such as signs, menus or posters with words; just leave those out, without mentioning them. "
     "End with 'photographic, wide angle'. Reply with exactly two lines and nothing else. "
     "Line 1: the English prompt. Line 2: the same room in plain Japanese, at most 90 characters, "
-    "so that the user can check it.")
+    "without the photography terms, so that the user can check it.")
 
 
-def describe(request, current, *, key=None, timeout=60, max_retries=1):
+def describe(request, current, model, *, key=None, timeout=120, max_retries=1):
     """部屋の希望(日本語でよい)から、生成に使う英語の文章をつくる(課金・文章だけを送る)。
-    戻り値: (英語の文章, 利用者が確かめるための日本語。返らなければ空)"""
+    戻り値: (英語の文章, 利用者が確かめるための日本語。返らなければ空, 実際に答えたモデル)"""
     key = key or os.environ.get(KEY_ENV)
     if not key:
         raise StabilityError(KEY_HELP)
-    body = {"model": TEXT_MODEL, "instructions": TEXT_RULES, "reasoning": {"effort": "minimal"},
-            "input": f"Current prompt: {current}\nRequest: {request}"}
+    # 短い書き直しなので、考える量は少なくてよい(どのモデルも low に対応。既定の medium 以上だと遅く、高くなる)
+    body = {"model": model, "reasoning": {"effort": "low"}, "messages": [
+        {"role": "system", "content": TEXT_RULES},
+        {"role": "user", "content": f"Current prompt: {current}\nRequest: {request}"}]}
     for attempt in range(max_retries + 1):
         try:
             resp = requests.post(TEXT_URL, headers={"X-API-KEY": key}, json=body, timeout=timeout)
+            if resp.status_code in (400, 404):
+                raise StabilityError(f"この AI は使えませんでした。「設定」で別の AI を選んでください。({_msg(resp)})", status=resp.status_code)
             if resp.status_code != 200:
                 raise _error(resp)
-            text = "\n".join(c.get("text", "") for o in resp.json().get("output", [])
-                            if o.get("type") == "message" for c in o.get("content", [])
-                            if c.get("type") == "output_text").strip()
+            data = resp.json()
+            choices = data.get("choices") or [{}]
+            text = ((choices[0].get("message") or {}).get("content") or "").strip()
             if not text:
                 raise StabilityError("文章の AI から答えが返りませんでした。もう一度押してください。")
             first, *rest = [" ".join(line.split()) for line in text.splitlines() if line.strip()]
-            return first, " ".join(rest)
+            return first, " ".join(rest), data.get("model") or model
         except requests.exceptions.RequestException as e:
             err = StabilityError(f"通信エラー(プロキシ/ネットワーク?): {e}", retryable=True)
         except StabilityError as e:
@@ -167,6 +182,24 @@ def describe(request, current, *, key=None, timeout=60, max_retries=1):
         if not err.retryable or attempt == max_retries:
             raise err
         time.sleep(2)
+
+
+# 残高を返す窓口(2026-12-23 に本物のキーで確認)。公開の仕様書で案内から外す印がついていて、予告なく変わりうる。
+BALANCE_URL = "https://api.comfy.org/customers/balance"
+
+
+def balance(*, timeout=10):
+    """Comfy のクレジットの残り(ドル)。送るのはキーだけで、課金されない。
+    見せるだけの値なので、取れなければ理由を問わず None(再試行もしない)。"""
+    key = os.environ.get(KEY_ENV)
+    if not key:
+        return None
+    try:
+        resp = requests.get(BALANCE_URL, headers={"X-API-KEY": key}, timeout=timeout)
+        data = resp.json() if resp.status_code == 200 else {}
+        return float(data["amount_cents"]) / 100 if data["currency"].lower() == "usd" else None
+    except (requests.exceptions.RequestException, ValueError, KeyError, TypeError, AttributeError):
+        return None
 
 
 def generate_with_retry(guide, prompt, *, negative=DEFAULT_NEG, strength=0.7,
